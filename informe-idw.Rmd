@@ -1,0 +1,170 @@
+---
+title: "Flujo de datos en un DWA"
+subtitle: "Introducción a Data Warehousing · Maestría en Explotación de Datos y Gestión del Conocimiento · Universidad Austral · Cohorte 2026 CABA"
+date: "`r paste0(format(Sys.Date(),'%d'), ' de ', c('enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre')[as.integer(format(Sys.Date(),'%m'))], ' de ', format(Sys.Date(),'%Y'))`"
+lang: es
+geometry: "margin=2.5cm"
+fontsize: 12pt
+output:
+  pdf_document:
+    latex_engine: xelatex
+    toc: true
+    toc_depth: 3
+    number_sections: false
+    fig_caption: true
+header-includes:
+  - \usepackage{booktabs}
+  - \usepackage{float}
+  - \usepackage{graphicx}
+  - \usepackage{grffile}
+  - \usepackage{titling}
+  - \setlength{\droptitle}{1cm}
+  - \pretitle{\begin{center}\includegraphics[width=5cm]{Austral logo.png}\\[1.5em]\LARGE\bfseries}
+  - \posttitle{\par\end{center}\vspace{0.5em}}
+  - \usepackage{fancyhdr}
+  - \setlength{\headheight}{14.5pt}
+  - \addto\captionsspanish{\renewcommand{\tablename}{Tabla}}
+  - \renewcommand\contentsname{\'Indice}
+  - \pagestyle{fancy}
+  - \fancyhf{}
+  - \fancyhead[L]{\small IDW · TP Flujo de datos en un DWA}
+  - \fancyhead[R]{}
+  - \fancyfoot[C]{\thepage}
+  - \renewcommand{\headrulewidth}{0.4pt}
+  - \clubpenalty=10000
+  - \widowpenalty=10000
+  - \displaywidowpenalty=10000
+  - \usepackage{etoolbox}
+  - \pretocmd{\tableofcontents}{\clearpage}{}{}
+  - \apptocmd{\tableofcontents}{\clearpage}{}{}
+  - \apptocmd{\maketitle}{\thispagestyle{empty}}{}{}
+---
+
+\thispagestyle{empty}
+
+\begin{center}
+{\Large \textbf{Integrantes del grupo}}\\[2em]
+Catalano, Ulises\\[0.5em]
+Maceo, Marcos\\[0.5em]
+Rodríguez, Andrés
+\end{center}
+
+\newpage
+
+```{r setup, include=FALSE}
+library(knitr)
+library(kableExtra)
+library(dplyr)
+library(ggplot2)
+
+knitr::opts_chunk$set(
+  echo      = FALSE,
+  warning   = FALSE,
+  message   = FALSE,
+  fig.pos   = "H",
+  out.width = "80%",
+  fig.align = "center"
+)
+
+# Datos en Datos-20261119/ (ignorar __MACOSX). La implementación es en SQL
+# (SQLite); este informe solo resume y muestra resultados.
+# Ingesta1 (ingesta1/ingesta1/):
+#   categories(categoryID, categoryName, description, picture)
+#   customers(customerID, companyName, contactName, contactTitle, address, city,
+#             region, postalCode, country, phone, fax)                [sep ;]
+#   employees(employeeID, lastName, firstName, title, titleOfCourtesy, birthDate,
+#             hireDate, address, city, region, postalCode, country, homePhone,
+#             extension, photo, notes, reportsTo, photoPath)
+#   employee_territories(employeeid, territoryid)
+#   orders(orderID, customerID, employeeID, orderDate, requiredDate, shippedDate,
+#          shipVia, freight, shipName, shipAddress, shipCity, shipRegion,
+#          shipPostalCode, shipCountry)                                 [sep ;]
+#   order_details(orderID, productID, unitPrice, quantity, discount)
+#   products(productID, productName, supplierID, categoryID, quantityPerUnit,
+#            unitPrice, unitsInStock, unitsOnOrder, reorderLevel, discontinued)
+#   regions(regionid, regiondescription)
+#   shippers(shipperid, companyname, phone)
+#   suppliers(supplierID, companyName, contactName, contactTitle, address, city,
+#             region, postalCode, country, phone, fax, homePage)
+#   territories(territoryid, territorydescription, regionid)
+# Ingesta2 (ingesta2/ingesta2/):
+#   "customers - novedades", "orders - novedades", "order_details - novedades",
+#   "products - novedades": mismas columnas que en Ingesta1 (sep ,)
+#   customers_score(customerID, score)                                  [sep ;]
+#   world-data-2023(Country, Density (P/Km2), Abbreviation, ..., GDP,
+#                   Population, ..., Latitude, Longitude)
+# DER: Datos-20261119/northwind-er-diagram.png
+```
+
+<!-- Informe de proyecto: secciones por etapa, sin citar la consigna en
+     itálicas. Un tema por párrafo. Contratiempos en Conclusiones.
+     Prefijos de capa de la cátedra: TXT_, TMP_, ING_, DWA_, DQM_, DWM_, MET_, DPxx_. -->
+
+# Introducción
+
+<!-- Objetivo del TP, datos de origen (Northwind, Ingesta1 e Ingesta2, dos
+     tablas externas) y herramientas (SQLite + SQLiteStudio, Power BI). -->
+
+# Arquitectura y capas del DWA
+
+<!-- Diagrama del flujo end-to-end y descripción de cada capa con su prefijo.
+     Inventario de scripts y tabla de LOG (inicio, fin, resultado). -->
+
+# Adquisición
+
+<!-- Análisis de los CSV contra el DER y adecuaciones. Tablas TXT_ y TMP_.
+     Validación de formatos y de clave primaria sobre TXT_, perfilado
+     (outliers, faltantes), pasaje TXT_ a TMP_, integridad referencial. -->
+
+# Metadata
+
+<!-- Estructura de MET_ y cómo describe entidades, modelo dimensional y DQM. -->
+
+# Modelo dimensional
+
+<!-- Proceso de negocio, granularidad, hechos y medidas, dimensiones
+     (Tema 4B). Atributos elegidos y por qué. Capa de Memoria (DWM_) y de
+     Enriquecimiento (datos derivados). -->
+
+# Gestión de calidad (DQM)
+
+<!-- Diseño del DQM: procesos ejecutados, descriptivos por entidad, indicadores
+     de calidad, umbrales de aceptación o rechazo. -->
+
+# Ingesta inicial
+
+<!-- Controles de ingesta y de integración, resultados y decisión. Carga de
+     Ingesta1 desde TMP_ validadas, orden de prevalencia. -->
+
+# Actualización
+
+<!-- Ingesta2: altas, bajas y modificaciones, errores y decisión (cancelar,
+     parcial, total), historia en Memoria, actualización de Enriquecimiento,
+     DQM y Metadata. Vinculación de world-data-2023 y customers_score. -->
+
+# Producto de datos
+
+<!-- Caso de negocio y período, scripts del DPxx_, huella en DQM y Metadata.
+     Debe incluir campos agregados en Ingesta2. -->
+
+# Tableros
+
+<!-- Tablero del producto de datos y tablero para navegar el DQM. -->
+
+# Conclusiones
+
+<!-- Resultados, decisiones clave y contratiempos. -->
+
+\newpage
+
+# Anexos
+
+## DER y estructuras
+
+<!-- DER de origen, modelo dimensional y estructuras de cada capa. -->
+
+## Scripts
+
+<!-- Todos los scripts SQL desarrollados, comentados en el fuente. -->
+
+<!-- Referencias: agregar la sección solo si el texto cita fuentes (APA 7). -->

@@ -1,0 +1,19 @@
+# Basura del zip de macOS
+__MACOSX/
+._*
+
+# R / knit
+.Rhistory
+.RData
+.Rproj.user/
+*.log
+*.aux
+*.toc
+*.out
+*_files/
+*_cache/
+
+# SQLite: journals temporales
+*.db-journal
+*.db-wal
+*.db-shm
