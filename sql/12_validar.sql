@@ -42,11 +42,11 @@ UNION ALL
 SELECT k.tabla, k.fila, k.campos_pk, k.clave, 'PK', 'clave única'
 FROM (SELECT tabla, fila,
              string_agg(campo, '+' ORDER BY campo) AS campos_pk,
-             string_agg(coalesce(valor_limpio, '∅'), '|' ORDER BY campo) AS clave
+             string_agg(coalesce(valor_limpio, '<nulo>'), '|' ORDER BY campo) AS clave
       FROM V_TXT_TIPADO WHERE es_pk GROUP BY tabla, fila) k
 WHERE (k.tabla, k.clave) IN (
       SELECT tabla, clave FROM (
-          SELECT tabla, fila, string_agg(coalesce(valor_limpio, '∅'), '|' ORDER BY campo) AS clave
+          SELECT tabla, fila, string_agg(coalesce(valor_limpio, '<nulo>'), '|' ORDER BY campo) AS clave
           FROM V_TXT_TIPADO WHERE es_pk GROUP BY tabla, fila)
       GROUP BY tabla, clave HAVING count(*) > 1)
 UNION ALL

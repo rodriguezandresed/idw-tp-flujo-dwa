@@ -23,3 +23,6 @@ dwa.duckdb
 dwa.duckdb.wal
 
 __pycache__/
+
+# Notas de revisión (no van a la entrega)
+VALIDACION.md

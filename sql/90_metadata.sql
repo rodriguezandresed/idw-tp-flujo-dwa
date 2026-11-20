@@ -2,7 +2,7 @@
 -- Descripción: Actualiza MET_ENTIDADES y MET_ATRIBUTOS con todas las tablas, vistas y campos de la base, sus capas y descripciones; marca lo nuevo o cambiado en la ingesta en curso.
 
 CREATE OR REPLACE TEMP VIEW objetos AS
-SELECT table_name AS tabla, 'TABLA' AS tipo, estimated_size AS filas FROM duckdb_tables() WHERE NOT temporary
+SELECT table_name AS tabla, 'TABLA' AS tipo, estimated_size AS filas_estimadas FROM duckdb_tables() WHERE NOT temporary
 UNION ALL
 SELECT view_name, 'VISTA', NULL FROM duckdb_views() WHERE NOT internal AND NOT temporary;
 
@@ -19,8 +19,8 @@ SELECT tabla,
 FROM objetos;
 
 -- Entidades nuevas.
-INSERT INTO MET_ENTIDADES (tabla, capa, tipo, descripcion, filas, ingesta_actualizacion)
-SELECT o.tabla, coalesce(d.capa, c.capa), o.tipo, d.descripcion, o.filas, (SELECT ingesta FROM DQM_CONTEXTO)
+INSERT INTO MET_ENTIDADES (tabla, capa, tipo, descripcion, filas_estimadas, ingesta_actualizacion)
+SELECT o.tabla, coalesce(d.capa, c.capa), o.tipo, d.descripcion, o.filas_estimadas, (SELECT ingesta FROM DQM_CONTEXTO)
 FROM objetos o
 JOIN capa_por_prefijo c USING (tabla)
 LEFT JOIN MET_DESCRIPCIONES d ON d.tabla = o.tabla AND d.campo = '*'
@@ -28,9 +28,9 @@ WHERE o.tabla NOT IN (SELECT tabla FROM MET_ENTIDADES);
 
 -- Entidades existentes cuyo volumen cambió: se actualizan y se marcan con la ingesta en curso.
 UPDATE MET_ENTIDADES e
-SET filas = o.filas, ingesta_actualizacion = (SELECT ingesta FROM DQM_CONTEXTO)
+SET filas_estimadas = o.filas_estimadas, ingesta_actualizacion = (SELECT ingesta FROM DQM_CONTEXTO)
 FROM objetos o
-WHERE o.tabla = e.tabla AND o.filas IS DISTINCT FROM e.filas;
+WHERE o.tabla = e.tabla AND o.filas_estimadas IS DISTINCT FROM e.filas_estimadas;
 
 -- Descripciones agregadas después del alta de la entidad.
 UPDATE MET_ENTIDADES e SET descripcion = d.descripcion

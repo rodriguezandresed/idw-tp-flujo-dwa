@@ -13,7 +13,7 @@ CREATE TABLE MET_ENTIDADES (
     capa                   VARCHAR,
     tipo                   VARCHAR,       -- TABLA | VISTA
     descripcion            VARCHAR,
-    filas                  BIGINT,
+    filas_estimadas        BIGINT,        -- estimación del catálogo de DuckDB (cuenta filas borradas)
     ingesta_actualizacion  INTEGER
 );
 
