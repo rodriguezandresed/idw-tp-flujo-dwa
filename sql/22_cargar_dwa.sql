@@ -1,0 +1,253 @@
+-- Etapa: 2 · Ingeniería (paso 8c) y 3 · Actualización (pasos 9c, 9f, 9h)
+-- Descripción: Carga el DWA desde las TMP_ aceptadas en orden de prevalencia (tiempo, país, transportista, empleado, producto, cliente, pedido, hecho): altas, modificaciones con historia en DWM_HISTORIA y huella en DQM_PROCESOS.
+
+-- Mismo script para la carga inicial y para la actualización: para cada entidad se
+-- arma la vista s_<entidad> con los valores nuevos (k = clave de negocio), se
+-- comparan campo por campo contra el DWA, los cambios van a la Memoria, se
+-- actualizan las filas cambiadas y se dan de alta las claves nuevas.
+
+-- dif(nueva, vieja): un registro por campo cuyo valor cambió entre dos vistas con columna k.
+CREATE OR REPLACE MACRO dif(nueva, vieja) AS TABLE
+SELECT n.k, n.campo, nullif(o.valor, '<NULL>') AS valor_anterior, nullif(n.valor, '<NULL>') AS valor_nuevo
+FROM (UNPIVOT (SELECT k, coalesce(CAST(COLUMNS(* EXCLUDE (k)) AS VARCHAR), '<NULL>') FROM query_table(nueva))
+      ON COLUMNS(* EXCLUDE (k)) INTO NAME campo VALUE valor) n
+JOIN (UNPIVOT (SELECT k, coalesce(CAST(COLUMNS(* EXCLUDE (k)) AS VARCHAR), '<NULL>') FROM query_table(vieja))
+      ON COLUMNS(* EXCLUDE (k)) INTO NAME campo VALUE valor) o
+  USING (k, campo)
+WHERE n.valor <> o.valor;
+
+CREATE OR REPLACE MACRO ctx() AS (SELECT ingesta FROM DQM_CONTEXTO);
+CREATE OR REPLACE MACRO pais_std(p) AS coalesce((SELECT pais_estandar FROM MET_PAISES WHERE pais_origen = p), p);
+CREATE OR REPLACE MACRO fecha_sk(f) AS coalesce(CAST(strftime(f, '%Y%m%d') AS INTEGER), 0);
+
+-- huella(origen, destino, vista): filas leídas de la vista s_, altas y modificaciones en el destino.
+CREATE OR REPLACE MACRO huella(origen, destino, vista) AS TABLE
+SELECT ctx() AS ingesta, '22_cargar_dwa.sql' AS script, origen, destino, accion,
+       (SELECT count(*) FROM query_table(vista)) AS leidas, n AS escritas, 0 AS rechazadas
+FROM (SELECT 'ALTA' AS accion, count(*) FILTER (WHERE ingesta_alta = ctx()) AS n FROM query_table(destino)
+      UNION ALL
+      SELECT 'MODIFICACION', count(*) FILTER (WHERE ingesta_modif = ctx() AND ingesta_alta <> ctx()) FROM query_table(destino))
+WHERE (SELECT count(*) FROM query_table(vista)) > 0 AND (accion = 'ALTA' OR n > 0);
+
+-- ============================================================ 1. Tiempo
+INSERT INTO DWA_DIM_TIEMPO
+SELECT CAST(strftime(d, '%Y%m%d') AS INTEGER), d, year(d), quarter(d), month(d),
+       ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][month(d)],
+       day(d), isodow(d), ['lunes','martes','miércoles','jueves','viernes','sábado','domingo'][isodow(d)], isodow(d) >= 6
+FROM (SELECT CAST(range AS DATE) AS d FROM range(DATE '1996-01-01', DATE '1999-01-01', INTERVAL 1 DAY))
+WHERE NOT EXISTS (SELECT 1 FROM DWA_DIM_TIEMPO);
+INSERT INTO DWA_DIM_TIEMPO (fecha_sk, nombre_mes, nombre_dia)
+SELECT 0, 'desconocida', 'desconocida' WHERE NOT EXISTS (SELECT 1 FROM DWA_DIM_TIEMPO WHERE fecha_sk = 0);
+
+INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
+SELECT ctx(), '22_cargar_dwa.sql', 'calendario 1996-1998', 'DWA_DIM_TIEMPO', 'ALTA', count(*), count(*), 0
+FROM DWA_DIM_TIEMPO WHERE ctx() = 1;
+
+-- ============================================================ 2. País
+-- Países estándar que aparecen en clientes, proveedores, empleados y envíos.
+INSERT INTO DWA_DIM_PAIS (pais, ingesta_alta)
+SELECT DISTINCT p, ctx() FROM (
+              SELECT pais_std(country) p FROM TMP_CUSTOMERS WHERE integra('customers')
+    UNION ALL SELECT pais_std(country) FROM TMP_SUPPLIERS WHERE integra('suppliers')
+    UNION ALL SELECT pais_std(country) FROM TMP_EMPLOYEES WHERE integra('employees')
+    UNION ALL SELECT pais_std(shipCountry) FROM TMP_ORDERS WHERE integra('orders'))
+WHERE p IS NOT NULL AND p NOT IN (SELECT pais FROM DWA_DIM_PAIS);
+
+INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
+SELECT ctx(), '22_cargar_dwa.sql', 'TMP_CUSTOMERS, TMP_SUPPLIERS, TMP_EMPLOYEES, TMP_ORDERS', 'DWA_DIM_PAIS', 'ALTA',
+       NULL, count(*), 0
+FROM DWA_DIM_PAIS WHERE ingesta_alta = ctx();
+
+-- ============================================================ 3. Transportista
+CREATE OR REPLACE TEMP VIEW s_transportista AS
+SELECT CAST(shipperid AS VARCHAR) AS k, companyname AS nombre, phone AS telefono
+FROM TMP_SHIPPERS WHERE integra('shippers');
+CREATE OR REPLACE TEMP VIEW o_transportista AS
+SELECT CAST(transportista_id AS VARCHAR) AS k, nombre, telefono FROM DWA_DIM_TRANSPORTISTA;
+
+INSERT INTO DWM_HISTORIA (entidad, clave, campo, valor_anterior, valor_nuevo, ingesta)
+SELECT 'DWA_DIM_TRANSPORTISTA', k, campo, valor_anterior, valor_nuevo, ctx() FROM dif('s_transportista', 'o_transportista');
+UPDATE DWA_DIM_TRANSPORTISTA d SET nombre = s.nombre, telefono = s.telefono, ingesta_modif = ctx()
+FROM s_transportista s
+WHERE CAST(d.transportista_id AS VARCHAR) = s.k
+  AND s.k IN (SELECT clave FROM DWM_HISTORIA WHERE ingesta = ctx() AND entidad = 'DWA_DIM_TRANSPORTISTA');
+INSERT INTO DWA_DIM_TRANSPORTISTA (transportista_id, nombre, telefono, ingesta_alta, ingesta_modif)
+SELECT CAST(k AS INTEGER), nombre, telefono, ctx(), ctx() FROM s_transportista
+WHERE k NOT IN (SELECT k FROM o_transportista);
+
+INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
+SELECT * FROM huella('TMP_SHIPPERS', 'DWA_DIM_TRANSPORTISTA', 's_transportista');
+-- ============================================================ 4. Empleado
+CREATE OR REPLACE TEMP VIEW s_empleado AS
+SELECT CAST(employeeID AS VARCHAR) AS k, lastName AS apellido, firstName AS nombre, title AS cargo,
+       CAST(birthDate AS DATE) AS fecha_nacimiento, CAST(hireDate AS DATE) AS fecha_ingreso, city AS ciudad,
+       pais_std(country) AS pais, reportsTo AS jefe_id
+FROM TMP_EMPLOYEES WHERE integra('employees');
+CREATE OR REPLACE TEMP VIEW o_empleado AS
+SELECT CAST(empleado_id AS VARCHAR) AS k, apellido, nombre, cargo, fecha_nacimiento, fecha_ingreso, ciudad, pais, jefe_id
+FROM DWA_DIM_EMPLEADO;
+
+INSERT INTO DWM_HISTORIA (entidad, clave, campo, valor_anterior, valor_nuevo, ingesta)
+SELECT 'DWA_DIM_EMPLEADO', k, campo, valor_anterior, valor_nuevo, ctx() FROM dif('s_empleado', 'o_empleado');
+UPDATE DWA_DIM_EMPLEADO d
+SET apellido = s.apellido, nombre = s.nombre, cargo = s.cargo, fecha_nacimiento = s.fecha_nacimiento,
+    fecha_ingreso = s.fecha_ingreso, ciudad = s.ciudad, pais = s.pais, jefe_id = s.jefe_id, ingesta_modif = ctx()
+FROM s_empleado s
+WHERE CAST(d.empleado_id AS VARCHAR) = s.k
+  AND s.k IN (SELECT clave FROM DWM_HISTORIA WHERE ingesta = ctx() AND entidad = 'DWA_DIM_EMPLEADO');
+INSERT INTO DWA_DIM_EMPLEADO (empleado_id, apellido, nombre, cargo, fecha_nacimiento, fecha_ingreso, ciudad, pais,
+                              jefe_id, ingesta_alta, ingesta_modif)
+SELECT CAST(k AS INTEGER), apellido, nombre, cargo, fecha_nacimiento, fecha_ingreso, ciudad, pais, jefe_id, ctx(), ctx()
+FROM s_empleado WHERE k NOT IN (SELECT k FROM o_empleado);
+
+INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
+SELECT * FROM huella('TMP_EMPLOYEES', 'DWA_DIM_EMPLEADO', 's_empleado');
+-- ============================================================ 5. Producto
+-- Categoría y proveedor: los de esta ingesta o, si no vinieron, los ya cargados.
+CREATE OR REPLACE TEMP VIEW s_producto AS
+WITH cat AS (
+    SELECT categoryID AS id, categoryName AS nombre FROM TMP_CATEGORIES WHERE integra('categories')
+    UNION SELECT DISTINCT categoria_id, categoria FROM DWA_DIM_PRODUCTO
+    WHERE categoria_id NOT IN (SELECT categoryID FROM TMP_CATEGORIES)
+),
+prov AS (
+    SELECT supplierID AS id, companyName AS nombre, pais_std(country) AS pais FROM TMP_SUPPLIERS WHERE integra('suppliers')
+    UNION SELECT DISTINCT proveedor_id, proveedor, pais_proveedor FROM DWA_DIM_PRODUCTO
+    WHERE proveedor_id NOT IN (SELECT supplierID FROM TMP_SUPPLIERS)
+)
+SELECT CAST(p.productID AS VARCHAR) AS k, p.productName AS nombre, p.categoryID AS categoria_id, cat.nombre AS categoria,
+       p.supplierID AS proveedor_id, prov.nombre AS proveedor, prov.pais AS pais_proveedor,
+       p.quantityPerUnit AS cantidad_por_unidad, p.unitPrice AS precio_lista, p.discontinued AS discontinuado
+FROM TMP_PRODUCTS p
+LEFT JOIN cat ON cat.id = p.categoryID
+LEFT JOIN prov ON prov.id = p.supplierID
+WHERE integra('products');
+CREATE OR REPLACE TEMP VIEW o_producto AS
+SELECT CAST(producto_id AS VARCHAR) AS k, nombre, categoria_id, categoria, proveedor_id, proveedor, pais_proveedor,
+       cantidad_por_unidad, precio_lista, discontinuado
+FROM DWA_DIM_PRODUCTO;
+
+INSERT INTO DWM_HISTORIA (entidad, clave, campo, valor_anterior, valor_nuevo, ingesta)
+SELECT 'DWA_DIM_PRODUCTO', k, campo, valor_anterior, valor_nuevo, ctx() FROM dif('s_producto', 'o_producto');
+UPDATE DWA_DIM_PRODUCTO d
+SET nombre = s.nombre, categoria_id = s.categoria_id, categoria = s.categoria, proveedor_id = s.proveedor_id,
+    proveedor = s.proveedor, pais_proveedor = s.pais_proveedor, cantidad_por_unidad = s.cantidad_por_unidad,
+    precio_lista = s.precio_lista, discontinuado = s.discontinuado, ingesta_modif = ctx()
+FROM s_producto s
+WHERE CAST(d.producto_id AS VARCHAR) = s.k
+  AND s.k IN (SELECT clave FROM DWM_HISTORIA WHERE ingesta = ctx() AND entidad = 'DWA_DIM_PRODUCTO');
+INSERT INTO DWA_DIM_PRODUCTO (producto_id, nombre, categoria_id, categoria, proveedor_id, proveedor, pais_proveedor,
+                              cantidad_por_unidad, precio_lista, discontinuado, ingesta_alta, ingesta_modif)
+SELECT CAST(k AS INTEGER), nombre, categoria_id, categoria, proveedor_id, proveedor, pais_proveedor,
+       cantidad_por_unidad, precio_lista, discontinuado, ctx(), ctx()
+FROM s_producto WHERE k NOT IN (SELECT k FROM o_producto);
+
+INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
+SELECT * FROM huella('TMP_PRODUCTS', 'DWA_DIM_PRODUCTO', 's_producto');
+-- ============================================================ 6. Cliente
+CREATE OR REPLACE TEMP VIEW s_cliente AS
+SELECT customerID AS k, companyName AS empresa, contactName AS contacto, contactTitle AS cargo_contacto,
+       address AS direccion, city AS ciudad, region, postalCode AS codigo_postal, pais_std(country) AS pais,
+       phone AS telefono
+FROM TMP_CUSTOMERS WHERE integra('customers');
+CREATE OR REPLACE TEMP VIEW o_cliente AS
+SELECT cliente_id AS k, empresa, contacto, cargo_contacto, direccion, ciudad, region, codigo_postal, pais, telefono
+FROM DWA_DIM_CLIENTE;
+
+INSERT INTO DWM_HISTORIA (entidad, clave, campo, valor_anterior, valor_nuevo, ingesta)
+SELECT 'DWA_DIM_CLIENTE', k, campo, valor_anterior, valor_nuevo, ctx() FROM dif('s_cliente', 'o_cliente');
+UPDATE DWA_DIM_CLIENTE d
+SET empresa = s.empresa, contacto = s.contacto, cargo_contacto = s.cargo_contacto, direccion = s.direccion,
+    ciudad = s.ciudad, region = s.region, codigo_postal = s.codigo_postal, pais = s.pais, telefono = s.telefono,
+    ingesta_modif = ctx()
+FROM s_cliente s
+WHERE d.cliente_id = s.k
+  AND s.k IN (SELECT clave FROM DWM_HISTORIA WHERE ingesta = ctx() AND entidad = 'DWA_DIM_CLIENTE');
+INSERT INTO DWA_DIM_CLIENTE (cliente_id, empresa, contacto, cargo_contacto, direccion, ciudad, region, codigo_postal,
+                             pais, telefono, ingesta_alta, ingesta_modif)
+SELECT k, empresa, contacto, cargo_contacto, direccion, ciudad, region, codigo_postal, pais, telefono, ctx(), ctx()
+FROM s_cliente WHERE k NOT IN (SELECT k FROM o_cliente);
+INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
+SELECT * FROM huella('TMP_CUSTOMERS', 'DWA_DIM_CLIENTE', 's_cliente');
+UPDATE DWA_DIM_CLIENTE d SET pais_sk = p.pais_sk FROM DWA_DIM_PAIS p
+WHERE p.pais = d.pais AND d.pais_sk IS DISTINCT FROM p.pais_sk;
+
+-- ============================================================ 7. Pedido
+CREATE OR REPLACE TEMP VIEW s_pedido AS
+SELECT CAST(orderID AS VARCHAR) AS k, customerID AS cliente_id, employeeID AS empleado_id, shipVia AS transportista_id,
+       CAST(orderDate AS DATE) AS fecha_pedido, CAST(requiredDate AS DATE) AS fecha_requerida,
+       CAST(shippedDate AS DATE) AS fecha_envio, freight AS flete, shipName AS nombre_envio,
+       shipAddress AS direccion_envio, shipCity AS ciudad_envio, shipRegion AS region_envio,
+       shipPostalCode AS codigo_postal_envio, pais_std(shipCountry) AS pais_envio
+FROM TMP_ORDERS WHERE integra('orders');
+CREATE OR REPLACE TEMP VIEW o_pedido AS
+SELECT CAST(pedido_id AS VARCHAR) AS k, cliente_id, empleado_id, transportista_id, fecha_pedido, fecha_requerida,
+       fecha_envio, flete, nombre_envio, direccion_envio, ciudad_envio, region_envio, codigo_postal_envio, pais_envio
+FROM DWA_DIM_PEDIDO;
+
+INSERT INTO DWM_HISTORIA (entidad, clave, campo, valor_anterior, valor_nuevo, ingesta)
+SELECT 'DWA_DIM_PEDIDO', k, campo, valor_anterior, valor_nuevo, ctx() FROM dif('s_pedido', 'o_pedido');
+UPDATE DWA_DIM_PEDIDO d
+SET cliente_id = s.cliente_id, empleado_id = s.empleado_id, transportista_id = s.transportista_id,
+    fecha_pedido = s.fecha_pedido, fecha_requerida = s.fecha_requerida, fecha_envio = s.fecha_envio, flete = s.flete,
+    nombre_envio = s.nombre_envio, direccion_envio = s.direccion_envio, ciudad_envio = s.ciudad_envio,
+    region_envio = s.region_envio, codigo_postal_envio = s.codigo_postal_envio, pais_envio = s.pais_envio,
+    ingesta_modif = ctx()
+FROM s_pedido s
+WHERE CAST(d.pedido_id AS VARCHAR) = s.k
+  AND s.k IN (SELECT clave FROM DWM_HISTORIA WHERE ingesta = ctx() AND entidad = 'DWA_DIM_PEDIDO');
+INSERT INTO DWA_DIM_PEDIDO (pedido_id, cliente_id, empleado_id, transportista_id, fecha_pedido, fecha_requerida,
+                            fecha_envio, flete, nombre_envio, direccion_envio, ciudad_envio, region_envio,
+                            codigo_postal_envio, pais_envio, ingesta_alta, ingesta_modif)
+SELECT CAST(k AS INTEGER), cliente_id, empleado_id, transportista_id, fecha_pedido, fecha_requerida, fecha_envio, flete,
+       nombre_envio, direccion_envio, ciudad_envio, region_envio, codigo_postal_envio, pais_envio, ctx(), ctx()
+FROM s_pedido WHERE k NOT IN (SELECT k FROM o_pedido);
+INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
+SELECT * FROM huella('TMP_ORDERS', 'DWA_DIM_PEDIDO', 's_pedido');
+UPDATE DWA_DIM_PEDIDO d SET pais_envio_sk = p.pais_sk FROM DWA_DIM_PAIS p
+WHERE p.pais = d.pais_envio AND d.pais_envio_sk IS DISTINCT FROM p.pais_sk;
+
+-- ============================================================ 8. Hecho de ventas
+CREATE OR REPLACE TEMP VIEW s_venta AS
+SELECT CAST(orderID AS VARCHAR) || '|' || CAST(productID AS VARCHAR) AS k,
+       unitPrice AS precio_unitario, quantity AS cantidad, discount AS descuento
+FROM TMP_ORDER_DETAILS WHERE integra('order_details');
+CREATE OR REPLACE TEMP VIEW o_venta AS
+SELECT CAST(pe.pedido_id AS VARCHAR) || '|' || CAST(pr.producto_id AS VARCHAR) AS k,
+       f.precio_unitario, f.cantidad, f.descuento
+FROM DWA_FACT_VENTAS f
+JOIN DWA_DIM_PEDIDO pe ON pe.pedido_sk = f.pedido_sk
+JOIN DWA_DIM_PRODUCTO pr ON pr.producto_sk = f.producto_sk;
+
+INSERT INTO DWM_HISTORIA (entidad, clave, campo, valor_anterior, valor_nuevo, ingesta)
+SELECT 'DWA_FACT_VENTAS', k, campo, valor_anterior, valor_nuevo, ctx() FROM dif('s_venta', 'o_venta');
+UPDATE DWA_FACT_VENTAS f
+SET precio_unitario = s.precio_unitario, cantidad = s.cantidad, descuento = s.descuento, ingesta_modif = ctx()
+FROM s_venta s, DWA_DIM_PEDIDO pe, DWA_DIM_PRODUCTO pr
+WHERE pe.pedido_sk = f.pedido_sk AND pr.producto_sk = f.producto_sk
+  AND CAST(pe.pedido_id AS VARCHAR) || '|' || CAST(pr.producto_id AS VARCHAR) = s.k
+  AND s.k IN (SELECT clave FROM DWM_HISTORIA WHERE ingesta = ctx() AND entidad = 'DWA_FACT_VENTAS');
+INSERT INTO DWA_FACT_VENTAS (pedido_sk, producto_sk, precio_unitario, cantidad, descuento, ingesta_alta, ingesta_modif)
+SELECT pe.pedido_sk, pr.producto_sk, s.precio_unitario, s.cantidad, s.descuento, ctx(), ctx()
+FROM s_venta s
+JOIN DWA_DIM_PEDIDO pe ON CAST(pe.pedido_id AS VARCHAR) = split_part(s.k, '|', 1)
+JOIN DWA_DIM_PRODUCTO pr ON CAST(pr.producto_id AS VARCHAR) = split_part(s.k, '|', 2)
+WHERE s.k NOT IN (SELECT k FROM o_venta);
+
+INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
+SELECT * FROM huella('TMP_ORDER_DETAILS', 'DWA_FACT_VENTAS', 's_venta');
+-- Claves derivadas de la cabecera del pedido: se recalculan para todo el hecho, así
+-- un pedido modificado (otro cliente, otra fecha) arrastra a sus líneas (paso 9g).
+UPDATE DWA_FACT_VENTAS f
+SET cliente_sk = c.cliente_sk, empleado_sk = e.empleado_sk, transportista_sk = t.transportista_sk,
+    pais_envio_sk = pe.pais_envio_sk, fecha_pedido_sk = fecha_sk(pe.fecha_pedido), fecha_envio_sk = fecha_sk(pe.fecha_envio)
+FROM DWA_DIM_PEDIDO pe
+LEFT JOIN DWA_DIM_CLIENTE c ON c.cliente_id = pe.cliente_id
+LEFT JOIN DWA_DIM_EMPLEADO e ON e.empleado_id = pe.empleado_id
+LEFT JOIN DWA_DIM_TRANSPORTISTA t ON t.transportista_id = pe.transportista_id
+WHERE pe.pedido_sk = f.pedido_sk;
+
+-- ============================================================ Huella de la Memoria
+INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
+SELECT ctx(), '22_cargar_dwa.sql', 'DWA_DIM_*, DWA_FACT_VENTAS', 'DWM_HISTORIA', 'ALTA', NULL, count(*), 0
+FROM DWM_HISTORIA WHERE ingesta = ctx();

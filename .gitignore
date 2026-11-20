@@ -17,3 +17,9 @@ __MACOSX/
 *.db-journal
 *.db-wal
 *.db-shm
+
+# Generados por run.py
+dwa.duckdb
+dwa.duckdb.wal
+export/
+__pycache__/

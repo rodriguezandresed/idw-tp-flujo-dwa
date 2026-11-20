@@ -1,0 +1,217 @@
+# LEDGER · TP Flujo de datos en un DWA (IDW)
+
+Registro del TP: hallazgos verificados, decisiones, tests de aceptación y pasos.
+Se revisa con Andrés **antes de escribir código**. Las decisiones cerradas no se
+vuelven a consultar; lo no verificado queda marcado como tal.
+
+Leyenda: `[ ]` pendiente · `[x]` hecho · `[?]` decisión abierta (a revisar juntos).
+
+---
+
+## 1. Archivos
+
+| Archivo | Qué es |
+|---|---|
+| `IDW 2026 - TP Flujo DWA-2d.pdf` | Consigna (no se modifica) |
+| `Datos-20261119/ingesta1/ingesta1/*.csv` | Ingesta1: 11 tablas Northwind |
+| `Datos-20261119/ingesta2/ingesta2/*.csv` | Ingesta2: 4 novedades + `customers_score` + `world-data-2023` |
+| `Datos-20261119/northwind-er-diagram.png` | DER de origen |
+| `informe-idw.Rmd` / `.pdf` | Informe (esqueleto por etapas) |
+| `run.py` | Orquestador: corre `sql/` en orden sobre `dwa.duckdb` (desde cero), registra `DQM_LOG` y `MET_SCRIPTS` |
+| `sql/*.sql` | Un script por tarea; cabecera `-- Etapa:` y `-- Descripción:` |
+| `tests.py` | Tests de aceptación de §5 |
+| `dwa.duckdb`, `export/` | Generados por `run.py` (no se versionan) |
+| `LEDGER.md` | Este archivo |
+
+Cómo correr (desde `tp/`):
+
+```
+python run.py
+python tests.py
+```
+
+---
+
+## 2. Decisiones tomadas
+
+| Decisión | Valor |
+|---|---|
+| Equipo | Catalano, Ulises · Maceo, Marcos · Rodríguez, Andrés (19/11/2026) |
+| Cohorte | 2026 CABA |
+| Motor | **DuckDB** (19/11/2026), en lugar del SQLite recomendado. La consigna admite "cualquier base relacional estándar". Python `duckdb` 1.5.6 instalado |
+| Repo | `tp/` es un repo git propio; el repo de la materia lo ignora |
+| Errores de datos | **Corregir, no rechazar** (19/11/2026): detectar, registrar en DQM y corregir en SQL sobre `TXT_` con regla documentada (§3b). Aplica D10, D11, D12 y D12b |
+| Pedidos 11078 a 11080 (D9) | **Cargar con fecha NULL y que Ingesta2 los modifique** (19/11/2026), con la historia en Memoria |
+| Resto de §4 | **Aprobadas** D1 a D8 y D13 a D16 tal como están en §4 (19/11/2026) |
+| Claves subrogadas (D5, cambio) | **UUID v7** (`uuidv7()`) en dimensiones y `DWM_HISTORIA` (19/11/2026, pedido de Andrés). Excepciones: `DWA_DIM_TIEMPO` usa clave inteligente `AAAAMMDD` (0 = desconocida), y los ids de `DQM_LOG` y `DQM_PROCESOS` siguen siendo secuencias porque el orden de ejecución importa (T2.9) |
+| Cabecera del pedido | Se agregó `DWA_DIM_PEDIDO` (no estaba en D4): sin ella los pedidos sin líneas de la Ingesta1 no tenían dónde vivir y D9 no se podía cumplir. Guarda también el flete, que es por pedido |
+| Área temporal | `TXT_` y `TMP_` guardan solo la ingesta en curso; se vacían al empezar la Ingesta2. Lo procesado queda en DWA y DQM |
+| Scripts compartidos | Los de validación, corrección, TMP, integración, carga y enriquecimiento son los mismos para las dos ingestas (paso 9b); leen la ingesta en curso de `DQM_CONTEXTO`. `16_ri_tmp.sql` corre solo en la Ingesta1 (en una ingesta incremental las referencias apuntan al DWA: lo cubre `21`) |
+| SQL no estándar usado | `read_csv`, `UNPIVOT`, `COLUMNS(*)`, macros (`nn`, `acepta`, `integra`, `dif`, `huella`), `query_table`, `TRY_CAST`, `uuidv7()`. Todo lo demás es SQL estándar |
+
+---
+
+## 3. Hallazgos verificados en los datos (19/11/2026)
+
+Verificados con consultas DuckDB sobre los CSV leídos todo como texto.
+
+| # | Tabla | Hallazgo | Consecuencia |
+|---|---|---|---|
+| H1 | Separadores | `customers.csv`, `orders.csv` y `customers_score.csv` usan `;`; el resto `,`. Las novedades de customers y orders usan `,` | El script de carga fija el separador por archivo |
+| H2 | Nulos | Los nulos vienen como el texto `NULL`, no vacíos | Convertir `'NULL'` a NULL al pasar TXT a TMP |
+| H3 | `orders` | 833 filas. Los pedidos **11078, 11079, 11080** tienen `orderDate` y `requiredDate` = `1900-00-00` (fecha centinela, no existe el día 0), `shippedDate` NULL y **ningún detalle**. Son copia exacta de 11075, 11076 y 11077 (mismo cliente, empleado, transportista, flete y envío), que sí tienen fecha 1998-05-06 y detalle | Ver H16 |
+| H4 | `orders - novedades` | Trae 11078 a 11083 con fechas válidas (1998-01). **11078 tiene `customerID = XXXXX`**. Sus datos de envío (Old World Delicatessen, 2743 Bering St., Anchorage, AK 99508, USA) coinciden campo por campo con el cliente **OLDWO**, que tiene otros 10 pedidos con ese `shipName` | Corregible: `XXXXX` → `OLDWO` |
+| H5 | `order_details - novedades` | 14 filas, todas de los pedidos 11078 a 11083 | Altas de detalle; las 2 de 11078 dependen de H4 |
+| H6 | `customers` | País `MX` en ANATR y ANTON; `Mexico` en CENTC, PERIC y TORTU. Los 5 son de México D.F. y sus pedidos dicen `shipCountry = Mexico` | Corregible: `MX` → `Mexico` |
+| H7 | `customers - novedades` | ALFKI: cambia `companyName` (a "Alfredo Quiroga"), `contactTitle` y `city`. ANATR: cambia `address`, `city`, `postalCode` (`5021` → `05021`) y `country` (`MX` → `Mexico`) | Modificaciones: van a Memoria |
+| H8 | `products - novedades` | Productos 6, 7 y 12 con nuevo `unitPrice` (25 → 27; 30 → 33,10; 38 → 41,20) | Modificaciones de precio: van a Memoria |
+| H9 | `customers_score` | 84 filas, 83 clientes: **MEREP aparece dos veces** (filas 49 y 50: score 4 y 0). El 0 es el **único 0 del archivo**: los otros 82 scores van de 1 a 5. 8 clientes sin score (GOURL, ISLAT, NORTS, QUEEN, SEVES, SUPRD, VINET, WHITC) | Corregible: el 0 está fuera del dominio 1 a 5, vale el 4. Los 8 faltantes no se pueden inventar: quedan NULL |
+| H10 | `world-data-2023` | 195 países, 35 columnas. El encabezado de `Density (P/Km2)` tiene un salto de línea embebido. Números como texto con formato (`$449,663,446,954 `, `9.79%`, `44,938,712`) | Limpiar `$`, `,`, `%` y espacios al tipar |
+| H11 | País Northwind vs world-data | `UK`, `USA` e `Ireland` no coinciden; en world-data son `United Kingdom`, `United States`, `Republic of Ireland`. El resto coincide | Tabla de equivalencias de país |
+| H12 | `shippers` | 6 transportistas (el Northwind clásico tiene 3) | Sin problema; se cargan los 6 |
+| H13 | Sin problemas | PK sin duplicados en Ingesta1; `order_details` sin huérfanos; `employee_territories` sin huérfanos; ningún `shippedDate` anterior a `orderDate`; `quantity > 0` y `discount` entre 0 y 1 | Los controles deben dar OK en estos casos |
+| H15 | Códigos postales | Perdieron el cero inicial (se guardaron como número en origen): 8 clientes (ANATR, ANTON, CENTC, PERIC, TORTU de México; GALED de España; MORGK y QUICK de Alemania) y sus **66 pedidos** (`shipPostalCode`: 28 México, 5 España, 33 Alemania). Los tres países usan 5 dígitos. Ingesta2 confirma el caso ANATR: `5021` → `05021` | Corregible: completar con ceros a 5 dígitos en esos tres países. Solo ANATR está confirmado por la fuente; el resto se infiere de la regla del país |
+| H16 | Pedidos 11078 a 11080 | Ingesta1 los trae como duplicados sin fecha de 11075 a 11077 (H3); Ingesta2 trae **otros pedidos con los mismos números** (otros clientes: OLDWO, WELLI, LAUGB), con fecha y detalle | Choque de claves entre ingestas. Ver D9 |
+| H17 | `orders - novedades` | 11080 (LAUGB) tiene una dirección de envío distinta de la del cliente | No es error: un pedido puede ir a otra dirección |
+| H14 | Nulos estructurales | `region` (customers 60/91, suppliers 20/29), `fax`, `homePage`, `shipRegion` (509/833), `reportsTo` (1, el VP) | Faltantes esperables, no errores: se reportan en el perfilado pero no bloquean |
+
+### 3b. Qué dice la consigna sobre errores
+
+- **Paso 3d:** validar cada campo para que su contenido pueda convertirse **en su totalidad** al tipo de la `TMP_`.
+- **Paso 8a:** definir controles de ingesta, indicadores y **límites para aceptar o rechazar** los datasets (outliers, faltantes, formatos).
+- **Paso 9d:** si hay errores, decidir si se cancela toda la actualización, se procesa en parte o en su totalidad; lo que pase queda en el DQM.
+- **Paso 9e:** es válido **corregir el CSV** si tiene un error y repetir la ingesta hasta que pase los controles.
+- **Recomendación 19:** todo control debe detectar errores, faltantes o inconsistencias **y describir el proceso para corregirlos**; los indicadores deciden si la entidad se procesa completa, parcial o no.
+
+Consecuencia: rechazar es la última opción. Primero se detecta, se registra en el DQM y se corrige con una regla documentada. Las correcciones se hacen **en SQL sobre `TXT_`** (no editando el CSV a mano), así quedan en un script y con huella.
+
+| Hallazgo | ¿Error o formato? | Corrección |
+|---|---|---|
+| H2 `'NULL'` | Formato | `'NULL'` → NULL |
+| H3 fecha `1900-00-00` | Centinela de "sin fecha" | → NULL (ver D9) |
+| H4 `XXXXX` | Error de carga | → `OLDWO` por coincidencia total de los datos de envío |
+| H6 `MX` | Inconsistencia de dominio | → `Mexico` |
+| H9 MEREP 0 | Valor fuera de dominio | Se descarta la fila con 0; queda 4 |
+| H10 números de world-data | Formato | Quitar `$`, `,`, `%`, espacios y castear |
+| H11 nombres de país | Inconsistencia entre fuentes | Tabla de equivalencias |
+| H15 códigos postales | Formato (cero perdido) | Completar a 5 dígitos en México, España, Alemania |
+| H9 sin score | Faltante real | No se corrige: NULL |
+
+---
+
+## 4. Decisiones abiertas (revisar antes de codear)
+
+| # | Tema | Propuesta | Alternativa |
+|---|---|---|---|
+| D1 | Orquestación | Scripts `.sql` numerados + un runner Python mínimo que solo registra inicio, fin y resultado en `DQM_LOG` y corta si un script falla. Toda transformación en SQL | Solo SQL con `INSERT` de log al inicio y fin de cada script (no captura el error si falla) |
+| D2 | Lectura de CSV | `read_csv(..., all_varchar=true)` de DuckDB para poblar `TXT_` (es lo único no estándar) | Generar `INSERT` desde Python (más código, mismo resultado) |
+| D3 | Grano del hecho | **Línea de pedido** (`order_details`): una fila por pedido × producto | Grano pedido (pierde producto) |
+| D4 | Dimensiones | `DWA_DIM_CLIENTE`, `DWA_DIM_PRODUCTO` (desnormaliza categoría y proveedor), `DWA_DIM_EMPLEADO`, `DWA_DIM_TRANSPORTISTA`, `DWA_DIM_TIEMPO`, `DWA_DIM_PAIS` (de world-data, paso 10). Territorios y regiones quedan fuera del DWA | Copo de nieve con categoría y proveedor aparte |
+| D5 | Claves | Claves subrogadas en dimensiones + clave de negocio | Usar solo la clave de negocio |
+| D6 | Memoria (`DWM_`) | Historia por campo: entidad, clave, campo, valor anterior, valor nuevo, fecha y proceso. Cubre H7 y H8 | SCD tipo 2 en cada dimensión |
+| D7 | Enriquecimiento | Importe de línea `unitPrice × quantity × (1 − discount)`, días de entrega y flag de entrega tardía en el hecho; PBI per cápita y otros del país; score del cliente | Menos campos |
+| D8 | Orden de prevalencia | categories, suppliers, shippers, regions → territories → employees → employee_territories → products, customers → orders → order_details | |
+| D9 | H3 y H16 (11078 a 11080) | **Cerrada (§2):** cargar con fecha NULL; Ingesta2 los modifica | |
+| D10 | H4 (11078 con `XXXXX`) | **Cerrada (§2):** corregir a `OLDWO` en SQL, con la evidencia en el DQM | |
+| D11 | H6 (`MX`) | **Cerrada (§2):** `MX` → `Mexico` al pasar TXT → TMP, con huella en DQM | |
+| D12 | H9 (MEREP) | **Cerrada (§2):** descartar la fila con score 0; queda 4 | |
+| D12b | H15 (códigos postales) | **Cerrada (§2):** completar con ceros a 5 dígitos en México, España y Alemania, en clientes y pedidos | |
+| D13 | Umbrales de aceptación | Tabla aceptada si: 0 duplicados de PK, 0 errores de formato en campos clave, ≥ 95 % de filas válidas e integridad referencial ≥ 99 %. Debajo: se rechaza la tabla entera | Otros valores |
+| D14 | Bajas | Ingesta2 no trae bajas explícitas. Se documenta y el diseño admite una marca de baja lógica (`activo`) | |
+| D15 | Producto de datos | `DP01_VENTAS_CLIENTE_PAIS`: ventas por cliente, país y mes de 1998, con score del cliente y PBI per cápita del país (usa los campos de Ingesta2, paso 12d) | Otro caso de negocio |
+| D16 | Tableros | **No verificado:** Power BI no lee DuckDB sin el driver ODBC. Propuesta: exportar DP01 y las tablas DQM a CSV/Parquet para el tablero | Instalar el ODBC de DuckDB |
+
+---
+
+## 5. Tests de aceptación (de la consigna)
+
+Cada test es una consulta SQL que debe devolver el valor esperado. Se corren
+con un script de tests sobre la base después de cada etapa. **El TP no se
+commitea si algún test falla.** IDs con la etapa: T0 transversales, T1
+adquisición, T2 ingeniería, T3 actualización, T4 publicación.
+
+### T0 · Requisitos transversales (pág. 2 de la consigna)
+
+| ID | Cláusula | Verifica |
+|---|---|---|
+| T0.1 | Scripts por tarea + inventario | `MET_SCRIPTS` tiene una fila por cada `.sql` del directorio `sql/`, y viceversa |
+| T0.2 | LOG de ejecución | Cada script del inventario tiene al menos una fila en `DQM_LOG` con inicio, fin y resultado no nulos; fin ≥ inicio |
+| T0.3 | Controles por campo persistidos | `DQM_CONTROLES` tiene filas para todos los campos de todas las tablas de Ingesta1 y de Ingesta2 |
+| T0.4 | Perfilado por tabla | `DQM_PERFIL` tiene totales de control (filas, nulos, mín, máx, distintos) por cada tabla validada |
+| T0.5 | Huella de transformaciones | Cada proceso que escribe en TMP, DWA, DWM o DP tiene una fila en `DQM_PROCESOS` con filas leídas, escritas y rechazadas |
+
+### T1 · Adquisición (pasos 1 a 4)
+
+| ID | Paso | Verifica |
+|---|---|---|
+| T1.1 | 3a | Existen 11 tablas `TXT_` con todas las columnas de tipo texto |
+| T1.2 | 3b | Existen 11 tablas `TMP_` con los tipos del DER y PK declarada |
+| T1.3 | 3c | Filas de cada `TXT_` = filas del CSV (H1, H3: `TXT_ORDERS` = 833) |
+| T1.4 | 3d | La validación de formato detecta exactamente: 6 fechas centinela (H3), 2 países `MX` (H6), 8 códigos postales de clientes y 66 de pedidos (H15). Nada más en Ingesta1 |
+| T1.4b | 3d/rec. 19 | Cada error detectado tiene su corrección registrada en el DQM (regla, valor anterior, valor nuevo) y después de corregir la validación da 0 errores |
+| T1.5 | 3e | La validación de PK da 0 duplicados en las 11 tablas (H13) |
+| T1.6 | 3f | El perfilado registra los nulos estructurales de H14 y los países `MX` de H6 |
+| T1.7 | 3g | Cada `TMP_` = filas de su `TXT_` (nada rechazado; `TMP_ORDERS` = 833, con 11078 a 11080 de fecha NULL) |
+| T1.8 | 3h | La integridad referencial sobre `TMP_` da 0 huérfanos (H13) |
+| T1.9 | 4 | Las tablas DQM existen y tienen filas de la Etapa 1 |
+
+### T2 · Ingeniería e ingesta inicial (pasos 5 a 8)
+
+| ID | Paso | Verifica |
+|---|---|---|
+| T2.1 | 5 | `MET_ENTIDADES` y `MET_ATRIBUTOS` describen todas las tablas de todas las capas (cada tabla de la base tiene su fila) |
+| T2.2 | 6 | Existen las dimensiones y el hecho de D4, la capa `DWM_` y los campos enriquecidos de D7; documentados en Metadata |
+| T2.3 | 7 | El diseño del DQM está documentado en Metadata (T2.1 lo incluye) |
+| T2.4 | 8a | Hay controles de ingesta con indicador, umbral y decisión por tabla (D13) |
+| T2.5 | 8b | Hay controles de integración con indicador, umbral y decisión |
+| T2.6 | 8c | El hecho tiene 2155 líneas; la suma de importes del hecho = la suma calculada desde `TMP_ORDER_DETAILS` |
+| T2.7 | 8c | Ninguna clave del hecho queda sin dimensión (0 huérfanos) |
+| T2.8 | 8c | Los 5 clientes de México tienen país `Mexico` y todos los códigos postales de México, España y Alemania tienen 5 dígitos en el DWA (D11, D12b) |
+| T2.9 | 8c | La carga respetó el orden de prevalencia (D8): el orden de `DQM_LOG` coincide |
+
+### T3 · Actualización (pasos 9 a 11)
+
+| ID | Paso | Verifica |
+|---|---|---|
+| T3.1 | 9a | Existen las `TXT_`/`TMP_` de Ingesta2 (novedades, score, world-data) |
+| T3.2 | 9b | Los controles de Ingesta1 se corrieron también sobre Ingesta2 (filas en `DQM_CONTROLES` con el id de la ingesta 2) |
+| T3.3 | 9c/9d | 11078 queda con cliente OLDWO (D10); 11078 a 11080 registrados como modificaciones (D9) y 11081 a 11083 como altas; las 14 líneas nuevas están en el hecho |
+| T3.4 | 9c | ALFKI y ANATR actualizados en la dimensión cliente con los valores de H7 |
+| T3.5 | 9f | `DWM_` tiene una fila por cada campo modificado de H7 y H8, con valor anterior y nuevo |
+| T3.6 | 9g | El enriquecimiento afectado se recalculó (las líneas nuevas tienen importe y días de entrega) |
+| T3.7 | 9i/9j | DQM y Metadata tienen filas de la ingesta 2 |
+| T3.8 | 10 | Cada país de clientes y proveedores se vincula con `DWA_DIM_PAIS` (H11 resuelto: 0 sin vincular) |
+| T3.9 | 11 | 83 clientes con score (MEREP = 4), 8 con NULL (los de H9) |
+
+### T4 · Publicación (pasos 12 y 13)
+
+| ID | Paso | Verifica |
+|---|---|---|
+| T4.1 | 12a | `DP01_` existe y no está vacío |
+| T4.2 | 12b/12c | Huella del DP en `DQM_PROCESOS` y en Metadata |
+| T4.3 | 12d | El DP tiene al menos un campo de Ingesta2 (score o dato de país) |
+| T4.4 | 12 | La suma de ventas del DP = la suma del hecho para el mismo período |
+| T4.5 | 13 | **Manual:** tablero del DP y tablero del DQM (fuera de la base) |
+
+---
+
+## 6. Pasos
+
+| # | Paso | Estado |
+|---|---|---|
+| 1 | Perfilar los CSV y registrar hallazgos (§3) | `[x]` |
+| 2 | Revisar con Andrés §4 (decisiones) y §5 (tests) | `[x]` 19/11/2026 |
+| 3 | Escribir los tests de §5 antes que los scripts (`tests.py`) | `[x]` |
+| 4 | Etapa 1: TXT, perfil, validación, corrección, TMP, RI (`10` a `16`) | `[x]` |
+| 5 | Etapa 2: Metadata, modelo dimensional, integración, carga, enriquecimiento (`01`, `20` a `23`, `90`) | `[x]` |
+| 6 | Etapa 3: Ingesta2, Memoria, países, score (`30` a `34`) | `[x]` |
+| 7 | Etapa 4: producto de datos y export para tableros (`40`, `41`) | `[x]` |
+| 8 | Tableros (Power BI sobre `export/*.csv`) | `[ ]` |
+| 9 | Informe y presentación | `[ ]` |
+
+Última corrida (19/11/2026): `run.py` 30 ejecuciones OK, `tests.py` **38/38**.
+
+## 7. Pendiente de verificar
+
+- Que Power BI levante bien los CSV de `export/` (separador, coma decimal, UUID como texto). No probado.
+- Anexos del informe: DER del modelo dimensional (no generado todavía).
