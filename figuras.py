@@ -51,7 +51,7 @@ def flujo():
             ha="center", va="center", fontsize=11, color=AZUL)
     ax.add_patch(FancyBboxPatch((11.7, 0.2), 3.6, 1.1, boxstyle="round,pad=0.02", fc="#f3f3f3", ec=GRIS, lw=1.2))
     ax.text(13.5, 0.75, "MET_  scripts · entidades\natributos · reglas de formato\npaíses · tableros",
-            ha="center", va="center", fontsize=9.5, color=GRIS)
+            ha="center", va="center", fontsize=10.5, color=GRIS)
     fig.tight_layout()
     fig.savefig("fig_flujo.png", dpi=200)
 
@@ -61,31 +61,31 @@ def estrella():
     ax.set_xlim(0, 14)
     ax.set_ylim(0, 10)
     ax.axis("off")
-    caja(ax, 5.0, 3.5, 4.0, 3.3, "DWA_FACT_VENTAS",
+    caja(ax, 4.8, 2.9, 4.4, 4.3, "DWA_FACT_VENTAS",
          "grano: línea de pedido\n\npedido_sk · producto_sk\ncliente_sk · empleado_sk\ntransportista_sk · pais_envio_sk\n"
          "fecha_pedido_sk · fecha_envio_sk\n\nprecio_unitario · cantidad · descuento\n"
-         "importe_bruto · importe_neto*\nflete_asignado* · dias_entrega*\nentrega_tardia*", AZUL, 9.5)
+         "importe_bruto · importe_neto*\nflete_asignado* · dias_entrega*\nentrega_tardia*", AZUL, 12.5)
     dims = [
         (0.2, 7.9, "DWA_DIM_TIEMPO", "fecha_sk (AAAAMMDD)\nanio · trimestre · mes\ndía · fin_de_semana"),
         (5.0, 7.9, "DWA_DIM_PEDIDO", "pedido_sk · pedido_id\nfechas · flete · envío\nimporte_total* · dias_entrega*"),
         (9.8, 7.9, "DWA_DIM_PRODUCTO", "producto_sk · producto_id\ncategoría · proveedor\nprecio_lista · discontinuado"),
-        (0.2, 4.4, "DWA_DIM_CLIENTE", "cliente_sk · cliente_id\nempresa · ciudad · país\nscore (Ingesta2)\nventas_totales*"),
-        (9.8, 4.4, "DWA_DIM_EMPLEADO", "empleado_sk · empleado_id\napellido · cargo · jefe*\nantigüedad*"),
-        (0.2, 0.9, "DWA_DIM_PAIS", "pais_sk · pais\npoblación · PBI · lat/long\npbi_per_capita* (Ingesta2)"),
-        (9.8, 0.9, "DWA_DIM_TRANSPORTISTA", "transportista_sk\ntransportista_id · nombre"),
+        (0.2, 4.2, "DWA_DIM_CLIENTE", "cliente_sk · cliente_id\nempresa · ciudad · país\nscore (Ingesta2)\nventas_totales*"),
+        (9.8, 4.2, "DWA_DIM_EMPLEADO", "empleado_sk · empleado_id\napellido · cargo · jefe*\nantigüedad*"),
+        (0.2, 0.8, "DWA_DIM_PAIS", "pais_sk · pais\npoblación · PBI · lat/long\npbi_per_capita* (Ingesta2)"),
+        (9.8, 0.8, "DWA_DIM_TRANSPORTISTA", "transportista_sk\ntransportista_id · nombre"),
     ]
     for x, y, t, c in dims:
-        caja(ax, x, y, 4.0, 1.6, t, c, GRIS, 11)
-    linea(ax, 4.2, 8.7, 5.0, 6.8)    # tiempo
-    linea(ax, 7.0, 7.9, 7.0, 6.8)    # pedido
-    linea(ax, 9.8, 8.7, 9.0, 6.8)    # producto
-    linea(ax, 4.2, 5.2, 5.0, 5.2)    # cliente
-    linea(ax, 9.8, 5.2, 9.0, 5.2)    # empleado
-    linea(ax, 9.8, 1.7, 8.2, 3.5)    # transportista
-    linea(ax, 2.2, 4.4, 2.2, 2.5)    # cliente → país
-    linea(ax, 5.8, 3.5, 4.2, 1.7)    # país de envío
-    ax.text(7.0, 0.3, "* campo de la capa de Enriquecimiento · claves _sk: UUID v7",
-            ha="center", fontsize=10.5, color=GRIS)
+        caja(ax, x, y, 4.0, 1.8, t, c, GRIS, 12.5)
+    linea(ax, 4.2, 8.8, 4.8, 7.2)    # tiempo
+    linea(ax, 7.0, 7.9, 7.0, 7.2)    # pedido
+    linea(ax, 9.8, 8.8, 9.2, 7.2)    # producto
+    linea(ax, 4.2, 5.1, 4.8, 5.1)    # cliente
+    linea(ax, 9.8, 5.1, 9.2, 5.1)    # empleado
+    linea(ax, 9.8, 1.7, 8.4, 2.9)    # transportista
+    linea(ax, 2.2, 4.2, 2.2, 2.6)    # cliente → país
+    linea(ax, 5.6, 2.9, 4.2, 1.7)    # país de envío
+    ax.text(7.0, 0.25, "* campo de la capa de Enriquecimiento · claves _sk: UUID v7",
+            ha="center", fontsize=11.5, color=GRIS)
     fig.tight_layout()
     fig.savefig("fig_estrella.png", dpi=200)
 

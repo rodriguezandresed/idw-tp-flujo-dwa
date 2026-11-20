@@ -38,6 +38,12 @@ WHERE cp.dominio = 'CP5' AND cp.valor_limpio IS NOT NULL
   AND mp.pais_estandar IN (SELECT pais FROM MET_PAISES_CP5)
   AND NOT regexp_full_match(cp.valor_limpio, '[0-9]{5}')
 UNION ALL
+-- Texto con caracteres corruptos: el carácter de reemplazo U+FFFD indica que el origen
+-- perdió el carácter original al cambiar de codificación (world-data-2023, LEDGER H18)
+SELECT tabla, fila, campo, valor, 'TEXTO', 'sin caracteres corruptos'
+FROM V_TXT_TIPADO
+WHERE tipo = 'VARCHAR' AND valor_limpio LIKE '%' || chr(65533) || '%'
+UNION ALL
 -- Clave primaria duplicada (paso 3e): se marcan todas las filas de la clave repetida
 SELECT k.tabla, k.fila, k.campos_pk, k.clave, 'PK', 'clave única'
 FROM (SELECT tabla, fila,
@@ -72,6 +78,9 @@ WITH aplicables AS (
     UNION ALL
     SELECT tabla, campo, 'DOMINIO', max(dominio), count(*)
     FROM V_TXT_TIPADO WHERE dominio IS NOT NULL GROUP BY tabla, campo
+    UNION ALL
+    SELECT tabla, campo, 'TEXTO', 'sin caracteres corruptos', count(*)
+    FROM V_TXT_TIPADO WHERE tipo = 'VARCHAR' GROUP BY tabla, campo
     UNION ALL
     SELECT tabla, campo, 'RI_TXT', max(ref_tabla || '.' || ref_campo), count(*)
     FROM V_TXT_TIPADO WHERE ref_tabla IS NOT NULL GROUP BY tabla, campo

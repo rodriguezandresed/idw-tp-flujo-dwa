@@ -52,6 +52,11 @@ streamlit run tablero/app.py
 | Área temporal | `TXT_` y `TMP_` guardan solo la ingesta en curso; se vacían al empezar la Ingesta2. Lo procesado queda en DWA y DQM |
 | Scripts compartidos | Los de validación, corrección, TMP, integración, carga y enriquecimiento son los mismos para las dos ingestas (paso 9b); leen la ingesta en curso de `DQM_CONTEXTO`. `16_ri_tmp.sql` corre solo en la Ingesta1 (en una ingesta incremental las referencias apuntan al DWA: lo cubre `21`) |
 | Tableros (D16, cambio) | **Streamlit** (19/11/2026), en lugar de Power BI con CSV. Lee `dwa.duckdb` directo en solo lectura; no hay export. Se descartó Evidence: su versión actual exige CLI propia, login y warehouse en la nube. `41_tableros.sql` registra los dos tableros en `MET_TABLEROS` y su publicación en `DQM_PROCESOS` |
+| Procesamiento parcial (19/11/2026) | Una fila que conserva un error después de corregir no pasa a `TMP_` (`filas_rechazadas`); antes el paso a `TMP_` fallaba si quedaba alguna. Decisión por ingesta en `DQM_DECISIONES` (etapa `INGESTA_GLOBAL`): CANCELADA si se rechaza alguna tabla, PARCIAL si hay filas rechazadas, TOTAL si no. Ingesta1 TOTAL, Ingesta2 PARCIAL (1 fila de world-data). El porcentaje de filas con error antes de corregir queda como indicador informativo |
+| Perfil del DWA (19/11/2026) | `24_perfilar_dwa.sql` perfila las tablas del DWA después de cada carga (paso 7, descriptivos de cada entidad procesada) |
+| Metadata completa (19/11/2026) | Todos los campos tienen descripción, incluidos DQM y MET; los de vistas remiten a su vista. `MET_ENTIDADES.filas` pasó a `filas_estimadas` porque el catálogo de DuckDB cuenta filas borradas |
+| Bajas | Sin lógica de baja: ningún archivo la señala. Queda el campo `activo` y se dice en el informe |
+| Entrega | `empaquetar.py` arma `entrega-idw.zip` (base, scripts, tableros, datos e informe); no se versiona |
 | SQL no estándar usado | `read_csv`, `UNPIVOT`, `COLUMNS(*)`, macros (`nn`, `acepta`, `integra`, `dif`, `huella`), `query_table`, `TRY_CAST`, `uuidv7()`. Todo lo demás es SQL estándar |
 
 ---
@@ -78,6 +83,7 @@ Verificados con consultas DuckDB sobre los CSV leídos todo como texto.
 | H15 | Códigos postales | Perdieron el cero inicial (se guardaron como número en origen): 8 clientes (ANATR, ANTON, CENTC, PERIC, TORTU de México; GALED de España; MORGK y QUICK de Alemania) y sus **66 pedidos** (`shipPostalCode`: 28 México, 5 España, 33 Alemania). Los tres países usan 5 dígitos. Ingesta2 confirma el caso ANATR: `5021` → `05021` | Corregible: completar con ceros a 5 dígitos en esos tres países. Solo ANATR está confirmado por la fuente; el resto se infiere de la regla del país |
 | H16 | Pedidos 11078 a 11080 | Ingesta1 los trae como duplicados sin fecha de 11075 a 11077 (H3); Ingesta2 trae **otros pedidos con los mismos números** (otros clientes: OLDWO, WELLI, LAUGB), con fecha y detalle | Choque de claves entre ingestas. Ver D9 |
 | H17 | `orders - novedades` | 11080 (LAUGB) tiene una dirección de envío distinta de la del cliente | No es error: un pedido puede ir a otra dirección |
+| H18 | `world-data-2023` | 82 caracteres de reemplazo U+FFFD (el original se perdió en el origen) en 24 celdas de 14 filas: 11 `capital`, 12 `ciudad_mayor` y el nombre de un país (São Tomé y Príncipe, ilegible entero). Encontrado por la auditoría del 19/11/2026, no por los controles originales | Control `TEXTO` nuevo; capital y ciudad pasan a NULL (regla `CARACTER_CORRUPTO`); la fila con el país ilegible no tiene corrección y se rechaza |
 | H14 | Nulos estructurales | `region` (customers 60/91, suppliers 20/29), `fax`, `homePage`, `shipRegion` (509/833), `reportsTo` (1, el VP) | Faltantes esperables, no errores: se reportan en el perfilado pero no bloquean |
 
 ### 3b. Qué dice la consigna sobre errores
@@ -173,6 +179,7 @@ adquisición, T2 ingeniería, T3 actualización, T4 publicación.
 | T2.7 | 8c | Ninguna clave del hecho queda sin dimensión (0 huérfanos) |
 | T2.8 | 8c | Los 5 clientes de México tienen país `Mexico` y todos los códigos postales de México, España y Alemania tienen 5 dígitos en el DWA (D11, D12b) |
 | T2.9 | 8c | La carga respetó el orden de prevalencia (D8): el orden de `DQM_LOG` coincide |
+| T2.10 | 7 | Hay perfil de las 8 tablas del DWA en el DQM después de cada ingesta |
 
 ### T3 · Actualización (pasos 9 a 11)
 
@@ -187,6 +194,8 @@ adquisición, T2 ingeniería, T3 actualización, T4 publicación.
 | T3.7 | 9i/9j | DQM y Metadata tienen filas de la ingesta 2 |
 | T3.8 | 10 | Cada país de clientes y proveedores se vincula con `DWA_DIM_PAIS` (H11 resuelto: 0 sin vincular) |
 | T3.9 | 11 | 83 clientes con score (MEREP = 4), 8 con NULL (los de H9) |
+| T3.10 | 9d | Decisión por ingesta: Ingesta1 TOTAL, Ingesta2 PARCIAL; world-data 195 leídas, 194 cargadas, 1 rechazada (el país ilegible) |
+| T3.11 | 9e, rec. 19 | 24 errores `TEXTO` detectados, 23 corregidos a NULL, ningún U+FFFD en `DWA_DIM_PAIS` |
 
 ### T4 · Publicación (pasos 12 y 13)
 
@@ -212,10 +221,12 @@ adquisición, T2 ingeniería, T3 actualización, T4 publicación.
 | 6 | Etapa 3: Ingesta2, Memoria, países, score (`30` a `34`) | `[x]` |
 | 7 | Etapa 4: producto de datos y registro de tableros (`40`, `41`) | `[x]` |
 | 8 | Tableros Streamlit (`tablero/`), revisados en el navegador | `[x]` |
-| 9 | Informe y presentación | `[ ]` |
+| 9 | Informe (`informe-idw.pdf`), validado con `validar-tp` y con una auditoría independiente de la consigna | `[x]` |
+| 10 | Presentación de 10 minutos | `[ ]` |
 
-Última corrida (19/11/2026): `run.py` 30 ejecuciones OK, `tests.py` **38/38**.
+Última corrida (19/11/2026): `run.py` 32 ejecuciones OK, `tests.py` **41/41**, `revisar_entrega.py` 0 hallazgos.
 
 ## 7. Pendiente de verificar
 
-- Anexos del informe: DER del modelo dimensional (no generado todavía).
+- La rama CANCELADA de la decisión por ingesta no se ejercita con estos datos (ninguna tabla se rechaza): no tiene test.
+- No hay DER gráfico de las capas DQM y MET; sus estructuras están en la Tabla 8 del anexo y en los scripts.

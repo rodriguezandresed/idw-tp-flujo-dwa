@@ -28,15 +28,17 @@ DELETE FROM TMP_CUSTOMERS_SCORE;
 DELETE FROM TMP_WORLD_DATA;
 
 INSERT INTO TMP_CUSTOMERS_SCORE
-SELECT nn(customerID), CAST(nn(score) AS INTEGER) FROM TXT_CUSTOMERS_SCORE WHERE acepta('customers_score');
+SELECT nn(customerID), CAST(nn(score) AS INTEGER) FROM TXT_CUSTOMERS_SCORE WHERE acepta('customers_score') AND NOT rechazada('customers_score', fila);
 
 INSERT INTO TMP_WORLD_DATA
 SELECT nn(pais), nn(abreviatura), CAST(num(poblacion) AS BIGINT), num(superficie_km2), num(densidad), num(pbi),
        num(tasa_desempleo), num(esperanza_vida), num(latitud), num(longitud), nn(capital), nn(moneda)
-FROM TXT_WORLD_DATA WHERE acepta('world_data');
+FROM TXT_WORLD_DATA WHERE acepta('world_data') AND NOT rechazada('world_data', fila);
 
 INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), '32_tmp_externas.sql', o, d, 'CARGA', l, e, l - e
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), '32_tmp_externas.sql', o, d, 'CARGA', l, e,
+       (SELECT count(DISTINCT fila) FROM DQM_ERRORES
+        WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND momento = 'despues' AND tabla = lower(substr(o, 5)))
 FROM (
               SELECT 'TXT_CUSTOMERS_SCORE' o, 'TMP_CUSTOMERS_SCORE' d, (SELECT count(*) FROM TXT_CUSTOMERS_SCORE) l, (SELECT count(*) FROM TMP_CUSTOMERS_SCORE) e
     UNION ALL SELECT 'TXT_WORLD_DATA', 'TMP_WORLD_DATA', (SELECT count(*) FROM TXT_WORLD_DATA), (SELECT count(*) FROM TMP_WORLD_DATA)

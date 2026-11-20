@@ -40,8 +40,9 @@ WHERE d.tabla = e.tabla AND d.campo = '*' AND e.descripcion IS DISTINCT FROM d.d
 -- Atributos nuevos (campos de tablas y vistas). Descripción propia o común ('*').
 INSERT INTO MET_ATRIBUTOS (tabla, campo, tipo, capa, descripcion, ingesta_actualizacion)
 SELECT c.table_name, c.column_name, c.data_type,
-       coalesce(d.capa, g.capa, cp.capa),
-       coalesce(d.descripcion, g.descripcion),
+       coalesce(d.capa, cp.capa),          -- la capa de una descripción común no se hereda
+       coalesce(d.descripcion, g.descripcion,
+                CASE WHEN o.tipo = 'VISTA' THEN 'Columna de la vista ' || c.table_name || ' (ver la descripción de la vista)' END),
        (SELECT ingesta FROM DQM_CONTEXTO)
 FROM duckdb_columns() c
 JOIN objetos o ON o.tabla = c.table_name

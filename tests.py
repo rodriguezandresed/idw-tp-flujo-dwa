@@ -84,7 +84,8 @@ def _():
 @test("T0.4", "Perfilado con totales de control por tabla y campo")
 def _():
     for ing, tablas in ((1, TABLAS_I1), (2, TABLAS_I2)):
-        got = {r[0] for r in q("select distinct tabla from DQM_PERFIL where ingesta = ?", ing)}
+        got = {r[0] for r in q("""select distinct tabla from DQM_PERFIL
+                                  where ingesta = ? and tabla not like 'DWA%'""", ing)}
         assert got == set(tablas), (ing, got ^ set(tablas))
     assert v("""select count(*) from DQM_PERFIL
                 where filas is null or nulos is null or distintos is null""") == 0
@@ -205,6 +206,8 @@ def _():
                    and not exists (select 1 from MET_ATRIBUTOS a
                      where upper(a.tabla) = upper(c.table_name) and lower(a.campo) = lower(c.column_name))""")
     assert not sin_att, sin_att[:5]
+    sin_desc = q("select tabla, campo from MET_ATRIBUTOS where descripcion is null")
+    assert not sin_desc, (len(sin_desc), sin_desc[:5])
 
 
 @test("T2.2", "Modelo dimensional, Memoria y Enriquecimiento documentados")
@@ -282,6 +285,14 @@ def _():
                                where ingesta = 1 and destino like 'DWA_%'
                                group by destino order by min(proceso_id)""")]
     assert orden == DWA_ORDEN, orden
+
+
+@test("T2.10", "Descriptivos de cada entidad del DWA en el DQM después de cada carga")
+def _():
+    dwa = {t for t in DWA_ORDEN}
+    for ing in (1, 2):
+        got = {r[0] for r in q("select distinct tabla from DQM_PERFIL where ingesta = ? and tabla like 'DWA%'", ing)}
+        assert got == dwa, (ing, got ^ dwa)
 
 
 # ---------------------------------------------------------------- T3
@@ -370,6 +381,27 @@ def _():
     assert v("select count(*) from DWA_DIM_CLIENTE where score is not null") == 83
     assert v("select count(*) from DWA_DIM_CLIENTE where score is null") == 8
     assert v("select score from DWA_DIM_CLIENTE where cliente_id = 'MEREP'") == 4
+
+
+@test("T3.10", "Decisión por ingesta: Ingesta1 total, Ingesta2 parcial (1 fila de world-data rechazada)")
+def _():
+    dec = dict(q("""select ingesta, any_value(decision) from DQM_DECISIONES
+                    where etapa = 'INGESTA_GLOBAL' group by ingesta"""))
+    assert dec == {1: "TOTAL", 2: "PARCIAL"}, dec
+    assert q("""select filas_leidas, filas_escritas, filas_rechazadas from DQM_PROCESOS
+                where ingesta = 2 and destino = 'TMP_WORLD_DATA'""") == [(195, 194, 1)]
+    assert v("""select count(*) from DQM_ERRORES where ingesta = 2 and momento = 'despues'
+                and tabla = 'world_data' and campo = 'pais' and tipo_control = 'TEXTO'""") == 1
+
+
+@test("T3.11", "Caracteres corruptos de world-data detectados y anulados")
+def _():
+    assert v("""select count(*) from DQM_ERRORES where ingesta = 2 and momento = 'antes'
+                and tipo_control = 'TEXTO'""") == 24
+    assert v("select count(*) from DQM_CORRECCIONES where regla = 'CARACTER_CORRUPTO'") == 23
+    assert v("select capital from DWA_DIM_PAIS where pais = 'Brazil'") is None
+    assert v("""select count(*) from DWA_DIM_PAIS
+                where capital like '%' || chr(65533) || '%' or pais like '%' || chr(65533) || '%'""") == 0
 
 
 # ---------------------------------------------------------------- T4

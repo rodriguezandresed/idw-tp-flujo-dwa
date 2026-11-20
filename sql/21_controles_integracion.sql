@@ -1,11 +1,15 @@
 -- Etapa: 2 · Ingeniería (paso 8b)
--- Descripción: Controles de integración del conjunto de tablas TMP_ contra TMP_ y DWA (integridad referencial e indicadores de comparación TXT vs TMP); decide aceptar o rechazar cada tabla para la carga.
+-- Descripción: Controles de integración del conjunto de tablas TMP_ contra TMP_ y DWA (integridad referencial e indicadores de comparación TXT vs TMP); decide aceptar o rechazar cada tabla y si la ingesta se procesa total, parcialmente o se cancela.
 
--- integra(t): la tabla t pasó los controles de integración de la ingesta en curso.
+-- integra(t): la tabla t pasó los controles de integración de la ingesta en curso y la
+-- ingesta no fue cancelada.
 CREATE OR REPLACE MACRO integra(t) AS EXISTS (
     SELECT 1 FROM DQM_DECISIONES d
     WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND d.etapa = 'INTEGRACION'
-      AND d.tabla = t AND d.decision = 'ACEPTADA');
+      AND d.tabla = t AND d.decision = 'ACEPTADA')
+  AND NOT EXISTS (
+    SELECT 1 FROM DQM_DECISIONES g
+    WHERE g.ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND g.etapa = 'INGESTA_GLOBAL' AND g.decision = 'CANCELADA');
 
 -- Claves disponibles para referenciar: las de esta ingesta (TMP_) más las ya cargadas (DWA).
 CREATE OR REPLACE TEMP VIEW ref AS
@@ -47,14 +51,15 @@ INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, 
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'despues', tabla, campo, 'COMPARACION', regla, evaluadas, errores,
        round(100.0 * errores / nullif(evaluadas, 0), 2)
 FROM (
-    SELECT p.origen tabla, '*' campo, 'filas TXT = filas TMP' regla, p.filas_leidas evaluadas,
-           abs(p.filas_leidas - p.filas_escritas) errores
+    SELECT p.origen tabla, '*' campo, 'filas TXT = filas TMP + rechazadas' regla, p.filas_leidas evaluadas,
+           abs(p.filas_leidas - p.filas_escritas - p.filas_rechazadas) errores
     FROM DQM_PROCESOS p
     WHERE p.ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND p.script IN ('15_tmp.sql', '32_tmp_externas.sql')
     UNION ALL
     SELECT 'TXT_ORDER_DETAILS', 'quantity', 'suma de quantity TXT = TMP',
            (SELECT count(*) FROM TMP_ORDER_DETAILS),
-           abs((SELECT coalesce(sum(CAST(quantity AS INTEGER)), 0) FROM TXT_ORDER_DETAILS)
+           abs((SELECT coalesce(sum(CAST(quantity AS INTEGER)), 0) FROM TXT_ORDER_DETAILS
+                WHERE NOT rechazada('order_details', fila))
              - (SELECT coalesce(sum(quantity), 0) FROM TMP_ORDER_DETAILS))
 );
 
@@ -67,10 +72,12 @@ FROM TMP_ORDERS HAVING count(*) > 0;
 
 -- Decisión de integración por tabla con datos (LEDGER D13):
 --   pct_ri_ok              >= 99  % de referencias que existen
---   diferencia_txt_tmp      = 0   filas perdidas entre TXT_ y TMP_
+--   pct_filas_rechazadas   <= 5   % de filas que no pasaron a TMP_ por error residual
+--   filas_sin_explicar      = 0   filas perdidas entre TXT_ y TMP_ que no son rechazos registrados
 INSERT INTO DQM_DECISIONES (ingesta, etapa, tabla, indicador, valor, umbral, cumple, decision)
 WITH tablas AS (
-    SELECT lower(substr(destino, 5)) AS tabla, filas_leidas - filas_escritas AS dif
+    SELECT lower(substr(destino, 5)) AS tabla, filas_leidas - filas_escritas - filas_rechazadas AS dif,
+           round(100.0 * filas_rechazadas / nullif(filas_leidas, 0), 2) AS pct_rech
     FROM DQM_PROCESOS
     WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND script IN ('15_tmp.sql', '32_tmp_externas.sql')
 ),
@@ -82,13 +89,36 @@ ind AS (
            '>= 99' AS umbral
     FROM tablas t
     UNION ALL
-    SELECT tabla, 'diferencia_txt_tmp', dif, '= 0' FROM tablas
+    SELECT tabla, 'filas_sin_explicar', dif, '= 0' FROM tablas
+    UNION ALL
+    SELECT tabla, 'pct_filas_rechazadas', pct_rech, '<= 5' FROM tablas
 ),
 evaluado AS (
-    SELECT *, CASE WHEN umbral = '>= 99' THEN valor >= 99 ELSE valor = 0 END AS cumple FROM ind
+    SELECT *, CASE WHEN umbral = '>= 99' THEN valor >= 99 WHEN umbral = '<= 5' THEN valor <= 5
+                   ELSE valor = 0 END AS cumple FROM ind
 )
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'INTEGRACION', tabla, indicador, valor, umbral, cumple,
        CASE WHEN bool_and(cumple) OVER (PARTITION BY tabla) THEN 'ACEPTADA' ELSE 'RECHAZADA' END
 FROM evaluado;
+
+-- Decisión sobre la ingesta completa (paso 9d):
+--   CANCELADA  alguna tabla fue rechazada en ingesta o integración: las tablas dependen
+--              entre sí (pedidos, líneas, clientes), así que no se carga nada
+--   PARCIAL    todas las tablas pasan, pero hay filas rechazadas por error residual
+--   TOTAL      todas las tablas y todas las filas pasan
+INSERT INTO DQM_DECISIONES (ingesta, etapa, tabla, indicador, valor, umbral, cumple, decision)
+WITH r AS (
+    SELECT (SELECT count(DISTINCT tabla) FROM DQM_DECISIONES
+            WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND decision = 'RECHAZADA') AS tablas_rech,
+           (SELECT coalesce(sum(filas_rechazadas), 0) FROM DQM_PROCESOS
+            WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND script IN ('15_tmp.sql', '32_tmp_externas.sql')) AS filas_rech
+)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'INGESTA_GLOBAL', '*', indicador, valor, umbral, cumple,
+       CASE WHEN (SELECT tablas_rech FROM r) > 0 THEN 'CANCELADA'
+            WHEN (SELECT filas_rech FROM r) > 0 THEN 'PARCIAL'
+            ELSE 'TOTAL' END
+FROM (SELECT 'tablas_rechazadas' AS indicador, tablas_rech AS valor, '= 0' AS umbral, tablas_rech = 0 AS cumple FROM r
+      UNION ALL
+      SELECT 'filas_rechazadas', filas_rech, 'informativo', NULL FROM r);
 
 DROP VIEW ref;

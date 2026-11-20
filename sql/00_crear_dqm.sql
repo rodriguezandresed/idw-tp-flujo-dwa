@@ -29,7 +29,7 @@ CREATE TABLE DQM_PROCESOS (
     script            VARCHAR NOT NULL,
     origen            VARCHAR NOT NULL,
     destino           VARCHAR NOT NULL,
-    accion            VARCHAR NOT NULL,   -- CARGA | ALTA | MODIFICACION | RECALCULO | PUBLICACION | EXPORT
+    accion            VARCHAR NOT NULL,   -- CARGA | ALTA | MODIFICACION | RECALCULO | PERFILADO | PUBLICACION
     filas_leidas      BIGINT,
     filas_escritas    BIGINT,
     filas_rechazadas  BIGINT,
@@ -42,7 +42,7 @@ CREATE TABLE DQM_CONTROLES (
     momento          VARCHAR NOT NULL,    -- antes | despues (de las correcciones)
     tabla            VARCHAR NOT NULL,
     campo            VARCHAR NOT NULL,    -- '*' para controles de tabla
-    tipo_control     VARCHAR NOT NULL,    -- FORMATO | NULO | DOMINIO | PK | RI_TXT | RI_TMP | RI_INTEGRACION | COMPARACION
+    tipo_control     VARCHAR NOT NULL,    -- FORMATO | NULO | DOMINIO | TEXTO | PK | RI_TXT | RI_TMP | RI_INTEGRACION | COMPARACION
     regla            VARCHAR,
     evaluadas        BIGINT,
     errores          BIGINT,
@@ -95,12 +95,12 @@ CREATE TABLE DQM_PERFIL (
 -- Indicadores de calidad y decisión de aceptar o rechazar cada tabla.
 CREATE TABLE DQM_DECISIONES (
     ingesta     INTEGER NOT NULL,
-    etapa       VARCHAR NOT NULL,         -- INGESTA | INTEGRACION
+    etapa       VARCHAR NOT NULL,         -- INGESTA | INTEGRACION | INGESTA_GLOBAL
     tabla       VARCHAR NOT NULL,
     indicador   VARCHAR NOT NULL,
     valor       DOUBLE,
     umbral      VARCHAR,
     cumple      BOOLEAN,
-    decision    VARCHAR NOT NULL,         -- ACEPTADA | RECHAZADA
+    decision    VARCHAR NOT NULL,         -- ACEPTADA | RECHAZADA (tabla); TOTAL | PARCIAL | CANCELADA (ingesta)
     fecha       TIMESTAMP DEFAULT current_timestamp
 );

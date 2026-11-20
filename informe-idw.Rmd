@@ -85,7 +85,7 @@ tabla <- function(df, caption, anchos, align = NULL) {
 
 # Arquitectura y capas
 
-El DWA se implementó en DuckDB, una base relacional embebida que guarda todo el almacén en un único archivo (`dwa.duckdb`). Cada tarea es un script SQL numerado (`sql/00` a `sql/90`); un orquestador mínimo en Python (`run.py`) los ejecuta en orden sobre una base vacía, registra cada ejecución en `DQM_LOG` con inicio, fin y resultado, y mantiene el inventario de scripts en `MET_SCRIPTS`. La corrida completa ejecuta `r v("select count(*) from DQM_LOG")` scripts sin error: los de validación, corrección y carga son los mismos para las dos ingestas y leen cuál está en curso de `DQM_CONTEXTO`.
+El DWA se implementó en DuckDB, una base relacional embebida que guarda todo el almacén en un único archivo (`dwa.duckdb`). Cada tarea es un script SQL numerado (`sql/00` a `sql/90`); un orquestador mínimo en Python (`run.py`) los ejecuta en orden sobre una base vacía, registra cada ejecución en `DQM_LOG` con inicio, fin y resultado, y mantiene el inventario de scripts en `MET_SCRIPTS`. La corrida completa hace `r v("select count(*) from DQM_LOG")` ejecuciones de `r v("select count(*) from MET_SCRIPTS")` scripts sin error: los de validación, corrección y carga son los mismos para las dos ingestas y leen cuál está en curso de `DQM_CONTEXTO`.
 
 La arquitectura sigue el esquema de Kimball visto en clase: un área de *staging* donde los datos se validan y corrigen, un almacén dimensional atómico y un área de presentación con productos de datos. Las capas se identifican con los prefijos que sugiere la consigna (Figura 1). La Metadata se construye a la par de cada objeto: cada script que crea una tabla registra su descripción en el mismo momento.
 
@@ -115,13 +115,15 @@ knitr::kable(capas, booktabs = TRUE, caption = "Capas del DWA", linesep = "") |>
 
 *Nota.* Las capas `TXT_` y `TMP_` guardan solo la ingesta en curso: al empezar la Ingesta2 se vacían, porque lo procesado ya quedó en el DWA y en el DQM.
 
-Un conjunto de 38 tests de aceptación (`tests.py`), escritos antes que los scripts a partir de las cláusulas de la consigna, verifica el resultado de cada etapa contra conteos conocidos de los CSV.
+Un conjunto de `r sum(startsWith(readLines("tests.py"), "@test("))` tests de aceptación (`tests.py`), escritos antes que los scripts a partir de las cláusulas de la consigna, verifica el resultado de cada etapa contra conteos conocidos de los CSV.
 
 # Adquisición
 
 ## Análisis de los CSV
 
-Los once CSV de la Ingesta1 tienen las columnas del DER de Northwind, con tres diferencias de forma: `customers.csv` y `orders.csv` usan punto y coma como separador (el resto usa coma), los nulos vienen como el texto `NULL` y `shippers.csv` trae seis transportistas en lugar de los tres del DER. Ninguna obligó a cambiar el modelo: el separador se fija por archivo en la carga y el texto `NULL` se convierte a nulo al pasar a `TMP_`.
+Los once CSV de la Ingesta1 corresponden a once de las catorce tablas del DER de Northwind (Anexo, Figura 5). Las otras tres, `customer_customer_demo`, `customer_demographics` y `us_states`, no llegaron y no se crearon. Las columnas coinciden con el DER salvo en la forma de los nombres: el DER usa minúsculas con guion bajo (`category_id`) y los CSV, mayúsculas intermedias (`categoryID`); además, la tabla `region` del DER llega como `regions.csv`. En `TXT_` y `TMP_` se conservaron los nombres de los CSV, para que cada campo se pueda rastrear hasta su archivo; en el DWA cada campo tiene un nombre propio en castellano.
+
+Los archivos tampoco comparten formato: `customers.csv` y `orders.csv` usan punto y coma como separador (el resto usa coma) y los nulos vienen como el texto `NULL`. El separador se fija por archivo en la carga y el texto `NULL` se convierte a nulo al pasar a `TMP_`.
 
 ## Validación
 
@@ -153,7 +155,7 @@ La fecha centinela pasa a nulo, que en el DWA se lee como fecha desconocida. El 
 
 `DQM_PERFIL` guarda por campo la cantidad de filas, nulos, valores distintos, mínimo, máximo, promedio, desvío y outliers (valores fuera de 1,5 veces el rango intercuartílico). Los nulos que aparecen son estructurales: `region` falta en `r v("select nulos from DQM_PERFIL where ingesta = 1 and tabla = 'customers' and campo = 'region'")` de los 91 clientes porque muchos países no usan región, y `reportsTo` es nulo solo para el vicepresidente, que no reporta a nadie. Se reportan pero no bloquean la carga.
 
-Los outliers más numerosos están en `order_details.unitPrice` (`r v("select outliers from DQM_PERFIL where ingesta = 1 and tabla = 'order_details' and campo = 'unitPrice'")`), `order_details.quantity` (`r v("select outliers from DQM_PERFIL where ingesta = 1 and tabla = 'order_details' and campo = 'quantity'")`) y `orders.freight` (`r v("select outliers from DQM_PERFIL where ingesta = 1 and tabla = 'orders' and campo = 'freight'")`). Corresponden a productos caros y pedidos grandes, coherentes con el resto de cada pedido, así que se conservan: descartarlos achicaría justamente las ventas más importantes.
+Los outliers más numerosos están en `order_details.unitPrice` (`r v("select outliers from DQM_PERFIL where ingesta = 1 and tabla = 'order_details' and campo = 'unitPrice'")`), `order_details.quantity` (`r v("select outliers from DQM_PERFIL where ingesta = 1 and tabla = 'order_details' and campo = 'quantity'")`) y `orders.freight` (`r v("select outliers from DQM_PERFIL where ingesta = 1 and tabla = 'orders' and campo = 'freight'")`). Corresponden a productos caros y pedidos grandes, coherentes con el resto de cada pedido, así que se conservan: descartarlos achicaría las ventas más importantes.
 
 ## Paso a TMP
 
@@ -161,7 +163,7 @@ Las `TMP_` tienen los tipos y la clave primaria del DER. Una tabla pasa de `TXT_
 
 # Metadata
 
-La Metadata vive en siete tablas `MET_`. `MET_FORMATO` define la regla de validación de cada campo de origen (tipo, nulo permitido, clave primaria, referencia y dominio) y es lo que hace genéricos a los controles. `MET_PAISES` traduce los nombres de país entre fuentes. `MET_ENTIDADES` y `MET_ATRIBUTOS` describen cada tabla, vista y campo de la base con su capa; las completa `90_metadata.sql` a partir del catálogo de DuckDB y de las descripciones que cada script registra al crear sus objetos. Hoy describen `r v("select count(*) from MET_ENTIDADES")` objetos y `r v("select count(*) from MET_ATRIBUTOS")` campos, y marcan en qué ingesta se agregó o cambió cada uno. `MET_SCRIPTS` es el inventario de scripts y `MET_TABLEROS`, el de tableros.
+La Metadata vive en siete tablas `MET_`. `MET_FORMATO` define la regla de validación de cada campo de origen (tipo, nulo permitido, clave primaria, referencia y dominio) y es lo que hace genéricos a los controles. `MET_PAISES` traduce los nombres de país entre fuentes. `MET_ENTIDADES` y `MET_ATRIBUTOS` describen cada tabla, vista y campo de la base con su capa; las completa `90_metadata.sql` a partir del catálogo de DuckDB y de las descripciones que cada script registra al crear sus objetos. Hoy describen `r v("select count(*) from MET_ENTIDADES")` objetos y los `r v("select count(*) from MET_ATRIBUTOS")` campos (los de las vistas remiten a la descripción de su vista), y marcan en qué ingesta se agregó o cambió cada uno. `MET_SCRIPTS` es el inventario de scripts y `MET_TABLEROS`, el de tableros.
 
 # Modelo dimensional
 
@@ -187,21 +189,26 @@ La capa de **Memoria** es `DWM_HISTORIA`: una fila por cada campo que cambia en 
 
 # Gestión de calidad
 
-El DQM persiste todo lo que pasa en el flujo: cada ejecución (`DQM_LOG`), cada copia o transformación con filas leídas, escritas y rechazadas (`DQM_PROCESOS`), cada control y cada error antes y después de corregir, cada corrección, el perfilado y las decisiones. La decisión de aceptar o rechazar una tabla se toma con dos grupos de indicadores (Tabla 4).
+El DQM persiste todo lo que pasa en el flujo: cada ejecución (`DQM_LOG`), cada copia o transformación con filas leídas, escritas y rechazadas (`DQM_PROCESOS`), cada control y cada error antes y después de corregir, cada corrección, el perfilado y las decisiones. La decisión se toma en tres niveles: cada tabla en la ingesta, cada tabla en la integración y la ingesta completa (Tabla 4).
 
 ```{r umbrales}
 umb <- data.frame(
-  Etapa = c("Ingesta", "Ingesta", "Ingesta", "Integración", "Integración"),
-  Indicador = c("Filas con al menos un error vigente", "Claves primarias duplicadas",
-                "Errores de formato o nulo en la clave primaria", "Referencias que existen en TMP o DWA",
-                "Filas perdidas entre TXT y TMP"),
-  Umbral = c("hasta 5 %", "0", "0", "99 % o más", "0"))
-tabla(umb, "Indicadores y umbrales de aceptación por tabla", c("2.4cm", "9cm", "3cm"), c("l", "l", "l"))
+  Nivel = c("Ingesta", "Ingesta", "Ingesta", "Ingesta", "Integración", "Integración", "Integración",
+            "Ingesta completa"),
+  Indicador = c("Filas con al menos un error vigente después de corregir", "Claves primarias duplicadas",
+                "Errores de formato o nulo en la clave primaria", "Filas con error antes de corregir",
+                "Referencias que existen en TMP o DWA", "Filas rechazadas por error residual",
+                "Filas perdidas entre TXT y TMP que no son rechazos registrados", "Tablas rechazadas"),
+  Umbral = c("hasta 5 %", "0", "0", "informativo", "99 % o más", "hasta 5 %", "0",
+             "0 (si no, se cancela)"))
+tabla(umb, "Indicadores y umbrales de decisión", c("2.8cm", "8.8cm", "3.4cm"), c("l", "l", "l"))
 ```
 
-*Nota.* Una tabla que no cumple algún umbral no pasa a la capa siguiente; la decisión queda en `DQM_DECISIONES` con el valor de cada indicador.
+*Nota.* La decisión de cada tabla y de la ingesta completa queda en `DQM_DECISIONES` con el valor de cada indicador.
 
-Los controles de ingesta corren sobre las `TXT_` ya corregidas. Los de integración corren sobre las `TMP_` y buscan las referencias tanto en la ingesta en curso como en el DWA, que es lo que permite validar una actualización parcial: los pedidos nuevos de la Ingesta2 referencian clientes que no vienen en las novedades pero ya están cargados. Además se comparan totales de control entre capas (filas y suma de cantidades de `TXT_` contra `TMP_`) y se informa, sin bloquear, cuántos pedidos no tienen líneas.
+Las decisiones de ingesta se toman sobre las `TXT_` ya corregidas; el porcentaje de filas con error antes de corregir queda como dato informativo (en `orders` de la Ingesta1 era `r n(v("select valor from DQM_DECISIONES where ingesta = 1 and tabla = 'orders' and indicador = 'pct_filas_con_error_antes'"), 1)` %, por las fechas centinela y los códigos postales). Una fila que conserva un error después de corregir no pasa a `TMP_` y queda registrada en `DQM_ERRORES`: una tabla aceptada puede procesarse en parte. Si en cambio se rechaza una tabla, se cancela la ingesta completa, porque pedidos, líneas, clientes y productos dependen entre sí; si hubo filas rechazadas, la ingesta se procesa en forma parcial, y si no, total.
+
+Los controles de integración corren sobre las `TMP_` y buscan las referencias tanto en la ingesta en curso como en el DWA, que es lo que permite validar una actualización: los pedidos nuevos de la Ingesta2 referencian clientes que no vienen en las novedades pero ya están cargados. Además se comparan totales de control entre capas (filas y suma de cantidades de `TXT_` contra `TMP_`) y se informa, sin bloquear, cuántos pedidos no tienen líneas. Después de cada carga, `24_perfilar_dwa.sql` perfila también las tablas del DWA con los mismos totales de control que las de origen: son los descriptivos de cada entidad procesada.
 
 # Ingesta inicial
 
@@ -225,12 +232,28 @@ El hecho quedó con `r n(v("select count(*) from DWA_FACT_VENTAS where ingesta_a
 
 La Ingesta2 se procesó con los mismos scripts de validación, corrección, paso a `TMP_`, integración, carga y enriquecimiento. No se corrió el control de integridad referencial solo entre `TMP_`, que no tiene sentido en una ingesta incremental.
 
-La validación encontró dos problemas. El pedido 11078 trae el cliente `XXXXX`, que no existe; sus datos de envío (nombre, dirección, ciudad, región, código postal y país) coinciden con los del cliente OLDWO, que tiene otros diez pedidos con ese mismo destinatario, y una regla de corrección asigna el cliente cuando esa coincidencia es única. En `customers_score` el cliente MEREP aparece dos veces, con 4 y con 0; el 0 es el único valor del archivo fuera del rango 1 a 5, así que se eliminó esa fila. Corregidos los dos, las seis tablas pasaron los controles y la actualización se procesó completa.
+La validación encontró tres problemas. El pedido 11078 trae el cliente `XXXXX`, que no existe; sus datos de envío (nombre, dirección, ciudad, región, código postal y país) coinciden con los del cliente OLDWO, que tiene otros diez pedidos con ese mismo destinatario, y una regla de corrección asigna el cliente cuando esa coincidencia es única. En `customers_score` el cliente MEREP aparece dos veces, con 4 y con 0; el 0 es el único valor del archivo fuera del rango 1 a 5, así que se eliminó esa fila.
+
+El tercero está en `world-data-2023.csv`: `r v("select count(*) from DQM_ERRORES where ingesta = 2 and momento = 'antes' and tipo_control = 'TEXTO'")` celdas traen el carácter de reemplazo U+FFFD, que indica que el carácter original se perdió antes de llegar (la capital de Brasil, por ejemplo, llega como "Bras" seguido de tres caracteres ilegibles). No se puede reconstruir desde los datos, así que esos nombres de capital y ciudad pasan a nulo: un dato desconocido es preferible a uno falso. En una fila lo corrupto es el nombre del país, que es la clave, y no hay corrección posible: esa fila no pasó a `TMP_`. Por esa fila la Ingesta2 se procesó en forma parcial (Tabla 6).
+
+```{r decision-i2}
+d2 <- q("select lower(substr(p.destino, 5)) as Tabla, p.filas_leidas as Leidas, p.filas_escritas as Cargadas,
+                p.filas_rechazadas as Rechazadas,
+                (select any_value(d.decision) from DQM_DECISIONES d where d.ingesta = 2 and d.etapa = 'INTEGRACION'
+                   and d.tabla = lower(substr(p.destino, 5))) as Decision
+         from DQM_PROCESOS p where p.ingesta = 2 and p.script in ('15_tmp.sql', '32_tmp_externas.sql')
+         order by p.proceso_id")
+names(d2)[2] <- "Leídas"; names(d2)[5] <- "Decisión"
+tabla(d2, paste0("Decisiones de la Ingesta2 (ingesta completa: ",
+                 v("select any_value(decision) from DQM_DECISIONES where ingesta = 2 and etapa = 'INGESTA_GLOBAL'"), ")"),
+      c("4cm", "1.8cm", "1.8cm", "2cm", "2.6cm"), c("l", "r", "r", "r", "l"))
+```
 
 ```{r memoria}
 m <- q("select entidad as Entidad, string_agg(distinct clave, ', ' order by clave) as Claves,
-               count(*) as Campos, string_agg(distinct campo, ', ' order by campo) as Cambios
+               count(*) as Cambios, string_agg(distinct campo, ', ' order by campo) as Campos
         from DWM_HISTORIA where ingesta = 2 group by entidad order by entidad")
+names(m)[4] <- "Campos modificados"
 knitr::kable(m, booktabs = TRUE, caption = "Modificaciones registradas en la Memoria", linesep = "") |>
   kableExtra::kable_styling(latex_options = "HOLD_position", position = "center", font_size = 10) |>
   kableExtra::column_spec(1, width = "4.4cm") |>
@@ -254,12 +277,21 @@ Para vincular los países (paso 10), `MET_PAISES` traduce el nombre del DWA al d
 Los dos tableros están hechos en Streamlit y leen `dwa.duckdb` directamente, en modo de solo lectura. Se ejecutan con `streamlit run tablero/app.py` y están registrados en `MET_TABLEROS`, con su publicación en `DQM_PROCESOS`.
 
 - **Ventas por cliente y país** explota el DP01: filtros por mes, país y score; total de ventas, pedidos, clientes y porcentaje de pedidos tardíos; ventas por mes, por país y por score; ventas por habitante contra PBI per cápita; mapa de ventas y tabla de clientes.
-- **Calidad de datos** permite recorrer el DQM de cada ingesta: errores detectados, corregidos y pendientes; tablas aceptadas; decisiones con sus indicadores; errores con el detalle por fila; correcciones por regla; controles; perfilado por tabla; ejecuciones y huella de procesos; y la Memoria.
+- **Calidad de datos** permite recorrer el DQM de cada ingesta: decisión de la ingesta, errores detectados, correcciones, filas rechazadas y tablas aceptadas; decisiones con sus indicadores; errores con el detalle por fila; correcciones por regla; controles; perfilado de origen y del DWA; ejecuciones y huella de procesos; y la Memoria.
+
+```{r fig-tablero-ventas, fig.cap="Tablero de ventas (DP01), sin filtros aplicados.", out.width="70%"}
+knitr::include_graphics("fig_tablero_ventas.jpg")
+```
+
+```{r fig-tablero-calidad, fig.cap="Tablero de calidad, Ingesta2, pestaña de errores: ingesta parcial con una fila rechazada.", out.width="70%"}
+knitr::include_graphics("fig_tablero_calidad.jpg")
+```
 
 # Problemas encontrados
 
 - Los CSV no comparten separador ni representación de nulos, y el encabezado de `world-data-2023.csv` tiene un salto de línea dentro del nombre de una columna. Se resolvió con un formato fijo por archivo y nombres de columna nuevos para esa tabla.
 - Los pedidos 11078 a 11080 aparecen en las dos ingestas con datos distintos: en la primera son copias sin fecha de otros pedidos y en la segunda, pedidos reales. Se decidió cargarlos igual y dejar que la Ingesta2 los actualice, con la historia en la Memoria; la alternativa era descartarlos como duplicados.
+- `world-data-2023.csv` llegó con caracteres corruptos en nombres de capitales, ciudades y un país. No hay forma de recuperarlos desde los datos: se anularon y la fila del país ilegible se rechazó.
 - El código postal perdió el cero inicial en el origen. La corrección está confirmada por la fuente solo para ANATR; en los otros siete clientes se infiere de la regla de cinco dígitos del país.
 - La consigna pide SQL estándar. Todas las transformaciones son SQL, pero se usaron funciones propias de DuckDB donde el estándar no alcanza: lectura de CSV (`read_csv`), `UNPIVOT` para validar todos los campos con una sola consulta, macros, `TRY_CAST` y la generación de UUID.
 
@@ -311,9 +343,10 @@ knitr::kable(est, booktabs = TRUE, caption = "Tablas de la base por capa", lines
 ## Scripts
 
 ```{r scripts, results="asis"}
-archivos <- c(sort(list.files("sql", pattern = "\\.sql$", full.names = TRUE)), "run.py")
+archivos <- c(sort(list.files("sql", pattern = "\\.sql$", full.names = TRUE)), "run.py", "tests.py",
+              "tablero/app.py", "tablero/db.py", "tablero/ventas.py", "tablero/calidad.py")
 for (f in archivos) {
-  cat("\n\n### `", basename(f), "`\n\n", sep = "")
+  cat("\n\n### `", sub("^sql/", "", f), "`\n\n", sep = "")
   lang <- if (grepl("\\.py$", f)) "python" else "sql"
   cat("```", lang, "\n", paste(readLines(f, encoding = "UTF-8"), collapse = "\n"), "\n```\n", sep = "")
 }

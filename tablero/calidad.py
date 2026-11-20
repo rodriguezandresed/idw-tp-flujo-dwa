@@ -11,19 +11,23 @@ ingesta = st.sidebar.radio("Ingesta", [1, 2], format_func=lambda i: f"Ingesta{i}
 
 # ---------------------------------------------------------------- resumen
 antes = q("SELECT count(*) n FROM DQM_ERRORES WHERE ingesta = ? AND momento = 'antes'", (ingesta,))["n"][0]
-despues = q("SELECT count(*) n FROM DQM_ERRORES WHERE ingesta = ? AND momento = 'despues'", (ingesta,))["n"][0]
 corr = q("SELECT count(*) n FROM DQM_CORRECCIONES WHERE ingesta = ?", (ingesta,))["n"][0]
 # Una tabla queda aceptada si pasó los controles de ingesta y los de integración.
 dec = q("""SELECT tabla, bool_and(decision = 'ACEPTADA') aceptada FROM DQM_DECISIONES
-           WHERE ingesta = ? GROUP BY tabla""", (ingesta,))
+           WHERE ingesta = ? AND etapa IN ('INGESTA', 'INTEGRACION') GROUP BY tabla""", (ingesta,))
+global_ = q("""SELECT any_value(decision) d FROM DQM_DECISIONES
+               WHERE ingesta = ? AND etapa = 'INGESTA_GLOBAL'""", (ingesta,))["d"][0]
+rech = q("""SELECT coalesce(sum(filas_rechazadas), 0) n FROM DQM_PROCESOS
+            WHERE ingesta = ? AND script IN ('15_tmp.sql', '32_tmp_externas.sql')""", (ingesta,))["n"][0]
 logs = q("SELECT count(*) n, count(*) FILTER (WHERE resultado <> 'OK') e FROM DQM_LOG WHERE ingesta = ?", (ingesta,))
 
-c1, c2, c3, c4, c5 = st.columns(5)
-c1.metric("Errores", int(antes), help="Errores detectados antes de corregir")
-c2.metric("Correcciones", int(corr))
-c3.metric("Pendientes", int(despues), help="Errores que quedan después de corregir")
-c4.metric("Aceptadas", f"{int(dec['aceptada'].sum())}/{len(dec)}", help="Tablas que pasaron ingesta e integración")
-c5.metric("Fallas", f"{int(logs['e'][0])}/{int(logs['n'][0])}", help="Scripts con error sobre scripts ejecutados")
+c1, c2, c3, c4, c5, c6 = st.columns(6)
+c1.metric("Ingesta", global_, help="TOTAL, PARCIAL (con filas rechazadas) o CANCELADA")
+c2.metric("Errores", int(antes), help="Errores detectados antes de corregir")
+c3.metric("Correcciones", int(corr))
+c4.metric("Rechazadas", int(rech), help="Filas que conservan un error y no pasaron a TMP_")
+c5.metric("Aceptadas", f"{int(dec['aceptada'].sum())}/{len(dec)}", help="Tablas que pasaron ingesta e integración")
+c6.metric("Fallas", f"{int(logs['e'][0])}/{int(logs['n'][0])}", help="Scripts con error sobre scripts ejecutados")
 
 tabs = st.tabs(["Decisiones", "Errores", "Correcciones", "Controles", "Perfilado", "Procesos", "Memoria"])
 

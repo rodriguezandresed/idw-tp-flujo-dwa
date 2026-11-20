@@ -3,7 +3,7 @@
 Umbrales de este TP:
   - La consigna no fija límite de hojas: no se mide.
   - No hay sección de referencias ni citas: la pasada 6 no aplica.
-  - Código que debe estar en el PDF: sql/*.sql y run.py (anexo Scripts).
+  - Código que debe estar en el PDF: sql/*.sql, run.py, tests.py y tablero/*.py (anexo Scripts).
 Excepciones declaradas: ninguna.
 """
 import glob
@@ -23,9 +23,9 @@ MIN_PT = 6.0
 
 # Figuras: archivo, figsize ancho (pulgadas), dpi, ancho mostrado (cm), tamaños de letra usados (pt)
 FIGURAS = {
-    "fig_flujo.png": dict(dpi=200, mostrado_cm=16.0, pts={"cuerpo de caja": 10.5, "DQM": 11, "MET": 9.5}),
-    "fig_estrella.png": dict(dpi=200, mostrado_cm=16.0 * 0.92, pts={"cuerpo dimensión": 9.5, "nota al pie": 10.5,
-                                                                    "cuerpo hecho": 9.5}),
+    "fig_flujo.png": dict(dpi=200, mostrado_cm=16.0, pts={"cuerpo de caja": 10.5, "DQM": 11, "MET": 10.5}),
+    "fig_estrella.png": dict(dpi=200, mostrado_cm=16.0 * 0.92, pts={"cuerpo dimensión": 11, "nota al pie": 11.5,
+                                                                    "cuerpo hecho": 11}),
 }
 
 doc = fitz.open(PDF)
@@ -42,7 +42,7 @@ print(f"Páginas: {len(doc)}")
 
 # ---- Pasada 8: código dentro del PDF y que compile
 pdf_norm = norm(texto)
-for f in sorted(glob.glob("sql/*.sql")) + ["run.py"]:
+for f in sorted(glob.glob("sql/*.sql")) + ["run.py", "tests.py"] + sorted(glob.glob("tablero/*.py")):
     lineas = [l for l in open(f, encoding="utf-8").read().splitlines() if l.strip()]
     faltan = [l for l in lineas if norm(l) not in pdf_norm]
     pct = 100 * (len(lineas) - len(faltan)) / len(lineas)

@@ -1,5 +1,5 @@
 -- Etapa: 3 · Actualización (pasos 9e y 11, recomendación 19)
--- Descripción: Corrige el score fuera de dominio de customers_score: si la clave tiene otra fila con un score válido se elimina la fila inválida; si no, el score queda NULL. Registra cada corrección.
+-- Descripción: Corrige las tablas externas: el score fuera de dominio de customers_score (se elimina la fila si la clave tiene otra válida, si no queda NULL) y el texto con caracteres corruptos de world-data (pasa a NULL). Registra cada corrección.
 
 -- R5 · SCORE_FUERA_DOMINIO. MEREP aparece con 4 y con 0; 0 es el único valor fuera de
 -- 1 a 5 en todo el archivo (LEDGER H9): vale el 4.
@@ -16,10 +16,34 @@ CROSS JOIN LATERAL (
 
 DELETE FROM TXT_CUSTOMERS_SCORE
 WHERE fila IN (SELECT fila FROM DQM_CORRECCIONES
-               WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND regla = 'SCORE_FUERA_DOMINIO'
+               WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND tabla = 'customers_score' AND regla = 'SCORE_FUERA_DOMINIO'
                  AND valor_nuevo = '(fila eliminada)');
 
 UPDATE TXT_CUSTOMERS_SCORE SET score = NULL
 WHERE fila IN (SELECT fila FROM DQM_CORRECCIONES
-               WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND regla = 'SCORE_FUERA_DOMINIO'
+               WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND tabla = 'customers_score' AND regla = 'SCORE_FUERA_DOMINIO'
                  AND valor_nuevo IS NULL);
+
+-- R6 · CARACTER_CORRUPTO. world-data-2023.csv trae 82 caracteres de reemplazo (U+FFFD) en
+-- 23 celdas: el original se perdió antes de llegar (LEDGER H18) y no se puede reconstruir
+-- desde los datos. Un nombre ilegible se anula: es preferible "desconocido" a un valor falso.
+-- Si el campo corrupto es la clave (el nombre del país) no hay corrección posible: la fila
+-- queda con su error y la rechaza el paso a TMP_ (procesamiento parcial, paso 9d).
+INSERT INTO DQM_CORRECCIONES (ingesta, tabla, fila, clave, campo, regla, valor_anterior, valor_nuevo, evidencia)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), e.tabla, e.fila, k.clave, e.campo, 'CARACTER_CORRUPTO', e.valor, NULL,
+       'texto con U+FFFD: el carácter original se perdió en el origen'
+FROM V_ERRORES e
+LEFT JOIN V_CLAVE_FILA k USING (tabla, fila)
+JOIN MET_FORMATO m ON m.tabla = e.tabla AND lower(m.campo) = lower(e.campo)
+WHERE e.tipo_control = 'TEXTO' AND e.tabla = 'world_data' AND NOT m.es_pk;
+
+CREATE OR REPLACE TEMP VIEW c AS
+SELECT * FROM DQM_CORRECCIONES
+WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND regla = 'CARACTER_CORRUPTO' AND tabla = 'world_data';
+UPDATE TXT_WORLD_DATA t SET capital = NULL FROM c WHERE c.campo = 'capital' AND c.fila = t.fila;
+UPDATE TXT_WORLD_DATA t SET ciudad_mayor = NULL FROM c WHERE c.campo = 'ciudad_mayor' AND c.fila = t.fila;
+UPDATE TXT_WORLD_DATA t SET idioma_oficial = NULL FROM c WHERE c.campo = 'idioma_oficial' AND c.fila = t.fila;
+UPDATE TXT_WORLD_DATA t SET abreviatura = NULL FROM c WHERE c.campo = 'abreviatura' AND c.fila = t.fila;
+UPDATE TXT_WORLD_DATA t SET moneda = NULL FROM c WHERE c.campo = 'moneda' AND c.fila = t.fila;
+UPDATE TXT_WORLD_DATA t SET codigo_telefonico = NULL FROM c WHERE c.campo = 'codigo_telefonico' AND c.fila = t.fila;
+DROP VIEW c;

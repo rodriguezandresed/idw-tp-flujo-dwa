@@ -35,6 +35,7 @@ PLAN = [
     "21_controles_integracion.sql",
     "22_cargar_dwa.sql",
     "23_enriquecer.sql",
+    "24_perfilar_dwa.sql",
     "90_metadata.sql",
     # Etapa 3 · Actualización (Ingesta2)
     "30_txt_ingesta2.sql",
@@ -50,6 +51,7 @@ PLAN = [
     "33_vincular_paises.sql",
     "34_vincular_score.sql",
     "23_enriquecer.sql",
+    "24_perfilar_dwa.sql",
     # Etapa 4 · Publicación
     "40_dp01_ventas_cliente_pais.sql",
     "41_tableros.sql",
