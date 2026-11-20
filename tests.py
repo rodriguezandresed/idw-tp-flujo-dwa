@@ -399,11 +399,20 @@ def _():
     assert abs(dp - fact) < 0.01, (dp, fact)
 
 
-@test("T4.5", "Exports para tableros (el tablero en sí es manual)")
+@test("T4.5", "Tableros registrados y ejecutables (DP01 y DQM)")
 def _():
-    for f in ["export/DP01_VENTAS_CLIENTE_PAIS.csv", "export/DQM_CONTROLES.csv",
-              "export/DQM_DECISIONES.csv", "export/DQM_LOG.csv"]:
-        assert os.path.exists(f), f
+    assert v("select count(*) from MET_TABLEROS") == 2
+    assert v("""select count(*) from DQM_PROCESOS
+                where accion = 'PUBLICACION' and destino like 'tablero/%'""") == 2
+    from streamlit.testing.v1 import AppTest
+    sys.path.insert(0, os.path.join(AQUI, "tablero"))
+    for archivo in ["tablero/ventas.py", "tablero/calidad.py"]:
+        for ingesta in (1, 2):
+            at = AppTest.from_file(archivo, default_timeout=60)
+            at.run()
+            if archivo.endswith("calidad.py"):
+                at.sidebar.radio[0].set_value(ingesta).run()
+            assert not at.exception, (archivo, ingesta, [e.value for e in at.exception])
 
 
 if __name__ == "__main__":

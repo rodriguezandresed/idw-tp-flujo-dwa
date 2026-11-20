@@ -52,8 +52,8 @@ PLAN = [
     "23_enriquecer.sql",
     # Etapa 4 · Publicación
     "40_dp01_ventas_cliente_pais.sql",
+    "41_tableros.sql",
     "90_metadata.sql",
-    "41_exportar.sql",
 ]
 
 
@@ -79,7 +79,6 @@ def existe(con, tabla):
 def main():
     if os.path.exists(DB):
         os.remove(DB)
-    os.makedirs("export", exist_ok=True)
     con = duckdb.connect(DB)
     ejecutados = []
     for script in PLAN:

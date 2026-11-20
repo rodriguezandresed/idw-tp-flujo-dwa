@@ -1,0 +1,88 @@
+"""Tablero para navegar el Data Quality Mart (paso 13b)."""
+import altair as alt
+import streamlit as st
+
+from db import q
+
+st.title("Calidad de datos (DQM)")
+st.caption("Controles, errores, correcciones, decisiones, perfilado, ejecuciones y Memoria de cada ingesta.")
+
+ingesta = st.sidebar.radio("Ingesta", [1, 2], format_func=lambda i: f"Ingesta{i}")
+
+# ---------------------------------------------------------------- resumen
+antes = q("SELECT count(*) n FROM DQM_ERRORES WHERE ingesta = ? AND momento = 'antes'", (ingesta,))["n"][0]
+despues = q("SELECT count(*) n FROM DQM_ERRORES WHERE ingesta = ? AND momento = 'despues'", (ingesta,))["n"][0]
+corr = q("SELECT count(*) n FROM DQM_CORRECCIONES WHERE ingesta = ?", (ingesta,))["n"][0]
+# Una tabla queda aceptada si pasó los controles de ingesta y los de integración.
+dec = q("""SELECT tabla, bool_and(decision = 'ACEPTADA') aceptada FROM DQM_DECISIONES
+           WHERE ingesta = ? GROUP BY tabla""", (ingesta,))
+logs = q("SELECT count(*) n, count(*) FILTER (WHERE resultado <> 'OK') e FROM DQM_LOG WHERE ingesta = ?", (ingesta,))
+
+c1, c2, c3, c4, c5 = st.columns(5)
+c1.metric("Errores", int(antes), help="Errores detectados antes de corregir")
+c2.metric("Correcciones", int(corr))
+c3.metric("Pendientes", int(despues), help="Errores que quedan después de corregir")
+c4.metric("Aceptadas", f"{int(dec['aceptada'].sum())}/{len(dec)}", help="Tablas que pasaron ingesta e integración")
+c5.metric("Fallas", f"{int(logs['e'][0])}/{int(logs['n'][0])}", help="Scripts con error sobre scripts ejecutados")
+
+tabs = st.tabs(["Decisiones", "Errores", "Correcciones", "Controles", "Perfilado", "Procesos", "Memoria"])
+
+with tabs[0]:
+    st.dataframe(q("""SELECT etapa, tabla, indicador, valor, umbral, cumple, decision FROM DQM_DECISIONES
+                      WHERE ingesta = ? ORDER BY etapa, tabla, indicador""", (ingesta,)),
+                 hide_index=True, width="stretch")
+
+with tabs[1]:
+    err = q("""SELECT momento, tabla, campo, tipo_control, regla, count(*) errores FROM DQM_ERRORES
+               WHERE ingesta = ? GROUP BY ALL ORDER BY errores DESC""", (ingesta,))
+    if err.empty:
+        st.info("Sin errores en esta ingesta.")
+    else:
+        st.altair_chart(
+            alt.Chart(err[err["momento"] == "antes"]).mark_bar().encode(
+                y=alt.Y("tabla:N", title=None), x=alt.X("errores:Q", title="Errores detectados"),
+                color=alt.Color("tipo_control:N", title="Control"),
+                tooltip=["tabla", "campo", "tipo_control", "regla", "errores"]),
+            width="stretch")
+        st.dataframe(err, hide_index=True, width="stretch")
+        tabla = st.selectbox("Detalle de la tabla", sorted(err["tabla"].unique()))
+        st.dataframe(q("""SELECT momento, fila, campo, valor, tipo_control, regla FROM DQM_ERRORES
+                          WHERE ingesta = ? AND tabla = ? ORDER BY momento, fila""", (ingesta, tabla)),
+                     hide_index=True, width="stretch")
+
+with tabs[2]:
+    corr_df = q("""SELECT regla, tabla, clave, campo, valor_anterior, valor_nuevo, evidencia FROM DQM_CORRECCIONES
+                   WHERE ingesta = ? ORDER BY regla, tabla, clave""", (ingesta,))
+    reglas = st.multiselect("Regla", sorted(corr_df["regla"].unique()))
+    st.dataframe(corr_df[corr_df["regla"].isin(reglas)] if reglas else corr_df,
+                 hide_index=True, width="stretch")
+
+with tabs[3]:
+    tipos = q("SELECT DISTINCT tipo_control FROM DQM_CONTROLES WHERE ingesta = ? ORDER BY 1", (ingesta,))["tipo_control"]
+    tipo = st.selectbox("Tipo de control", tipos)
+    st.dataframe(q("""SELECT momento, tabla, campo, regla, evaluadas, errores, pct_error FROM DQM_CONTROLES
+                      WHERE ingesta = ? AND tipo_control = ? ORDER BY errores DESC, tabla, campo""",
+                   (ingesta, tipo)), hide_index=True, width="stretch")
+
+with tabs[4]:
+    tablas = q("SELECT DISTINCT tabla FROM DQM_PERFIL WHERE ingesta = ? ORDER BY 1", (ingesta,))["tabla"]
+    t = st.selectbox("Tabla", tablas)
+    st.dataframe(q("""SELECT campo, filas, nulos, distintos, minimo, maximo, round(promedio, 2) promedio,
+                             round(desvio, 2) desvio, outliers FROM DQM_PERFIL
+                      WHERE ingesta = ? AND tabla = ?""", (ingesta, t)),
+                 hide_index=True, width="stretch")
+
+with tabs[5]:
+    st.subheader("Ejecuciones")
+    st.dataframe(q("""SELECT log_id, script, inicio, fin, date_diff('millisecond', inicio, fin) ms, resultado, mensaje
+                      FROM DQM_LOG WHERE ingesta = ? ORDER BY log_id""", (ingesta,)),
+                 hide_index=True, width="stretch")
+    st.subheader("Huella de procesos")
+    st.dataframe(q("""SELECT proceso_id, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas
+                      FROM DQM_PROCESOS WHERE ingesta = ? ORDER BY proceso_id""", (ingesta,)),
+                 hide_index=True, width="stretch")
+
+with tabs[6]:
+    st.dataframe(q("""SELECT entidad, clave, campo, valor_anterior, valor_nuevo, fecha_cambio FROM DWM_HISTORIA
+                      WHERE ingesta = ? ORDER BY entidad, clave, campo""", (ingesta,)),
+                 hide_index=True, width="stretch")

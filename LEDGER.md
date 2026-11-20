@@ -20,14 +20,18 @@ Leyenda: `[ ]` pendiente · `[x]` hecho · `[?]` decisión abierta (a revisar ju
 | `run.py` | Orquestador: corre `sql/` en orden sobre `dwa.duckdb` (desde cero), registra `DQM_LOG` y `MET_SCRIPTS` |
 | `sql/*.sql` | Un script por tarea; cabecera `-- Etapa:` y `-- Descripción:` |
 | `tests.py` | Tests de aceptación de §5 |
-| `dwa.duckdb`, `export/` | Generados por `run.py` (no se versionan) |
+| `tablero/` | Tableros Streamlit: `app.py` (navegación), `ventas.py` (DP01, paso 13a), `calidad.py` (DQM, paso 13b) |
+| `requirements.txt` | `duckdb` y `streamlit` con versión fija |
+| `dwa.duckdb` | Generada por `run.py` (no se versiona) |
 | `LEDGER.md` | Este archivo |
 
 Cómo correr (desde `tp/`):
 
 ```
+pip install -r requirements.txt
 python run.py
 python tests.py
+streamlit run tablero/app.py
 ```
 
 ---
@@ -47,6 +51,7 @@ python tests.py
 | Cabecera del pedido | Se agregó `DWA_DIM_PEDIDO` (no estaba en D4): sin ella los pedidos sin líneas de la Ingesta1 no tenían dónde vivir y D9 no se podía cumplir. Guarda también el flete, que es por pedido |
 | Área temporal | `TXT_` y `TMP_` guardan solo la ingesta en curso; se vacían al empezar la Ingesta2. Lo procesado queda en DWA y DQM |
 | Scripts compartidos | Los de validación, corrección, TMP, integración, carga y enriquecimiento son los mismos para las dos ingestas (paso 9b); leen la ingesta en curso de `DQM_CONTEXTO`. `16_ri_tmp.sql` corre solo en la Ingesta1 (en una ingesta incremental las referencias apuntan al DWA: lo cubre `21`) |
+| Tableros (D16, cambio) | **Streamlit** (19/11/2026), en lugar de Power BI con CSV. Lee `dwa.duckdb` directo en solo lectura; no hay export. Se descartó Evidence: su versión actual exige CLI propia, login y warehouse en la nube. `41_tableros.sql` registra los dos tableros en `MET_TABLEROS` y su publicación en `DQM_PROCESOS` |
 | SQL no estándar usado | `read_csv`, `UNPIVOT`, `COLUMNS(*)`, macros (`nn`, `acepta`, `integra`, `dif`, `huella`), `query_table`, `TRY_CAST`, `uuidv7()`. Todo lo demás es SQL estándar |
 
 ---
@@ -119,7 +124,7 @@ Consecuencia: rechazar es la última opción. Primero se detecta, se registra en
 | D13 | Umbrales de aceptación | Tabla aceptada si: 0 duplicados de PK, 0 errores de formato en campos clave, ≥ 95 % de filas válidas e integridad referencial ≥ 99 %. Debajo: se rechaza la tabla entera | Otros valores |
 | D14 | Bajas | Ingesta2 no trae bajas explícitas. Se documenta y el diseño admite una marca de baja lógica (`activo`) | |
 | D15 | Producto de datos | `DP01_VENTAS_CLIENTE_PAIS`: ventas por cliente, país y mes de 1998, con score del cliente y PBI per cápita del país (usa los campos de Ingesta2, paso 12d) | Otro caso de negocio |
-| D16 | Tableros | **No verificado:** Power BI no lee DuckDB sin el driver ODBC. Propuesta: exportar DP01 y las tablas DQM a CSV/Parquet para el tablero | Instalar el ODBC de DuckDB |
+| D16 | Tableros | **Cambiada (§2):** Streamlit sobre `dwa.duckdb` | |
 
 ---
 
@@ -191,7 +196,7 @@ adquisición, T2 ingeniería, T3 actualización, T4 publicación.
 | T4.2 | 12b/12c | Huella del DP en `DQM_PROCESOS` y en Metadata |
 | T4.3 | 12d | El DP tiene al menos un campo de Ingesta2 (score o dato de país) |
 | T4.4 | 12 | La suma de ventas del DP = la suma del hecho para el mismo período |
-| T4.5 | 13 | **Manual:** tablero del DP y tablero del DQM (fuera de la base) |
+| T4.5 | 13 | Los dos tableros están en `MET_TABLEROS` con huella en `DQM_PROCESOS` y corren sin excepción (Streamlit `AppTest`, las dos ingestas en el del DQM) |
 
 ---
 
@@ -205,13 +210,12 @@ adquisición, T2 ingeniería, T3 actualización, T4 publicación.
 | 4 | Etapa 1: TXT, perfil, validación, corrección, TMP, RI (`10` a `16`) | `[x]` |
 | 5 | Etapa 2: Metadata, modelo dimensional, integración, carga, enriquecimiento (`01`, `20` a `23`, `90`) | `[x]` |
 | 6 | Etapa 3: Ingesta2, Memoria, países, score (`30` a `34`) | `[x]` |
-| 7 | Etapa 4: producto de datos y export para tableros (`40`, `41`) | `[x]` |
-| 8 | Tableros (Power BI sobre `export/*.csv`) | `[ ]` |
+| 7 | Etapa 4: producto de datos y registro de tableros (`40`, `41`) | `[x]` |
+| 8 | Tableros Streamlit (`tablero/`), revisados en el navegador | `[x]` |
 | 9 | Informe y presentación | `[ ]` |
 
 Última corrida (19/11/2026): `run.py` 30 ejecuciones OK, `tests.py` **38/38**.
 
 ## 7. Pendiente de verificar
 
-- Que Power BI levante bien los CSV de `export/` (separador, coma decimal, UUID como texto). No probado.
 - Anexos del informe: DER del modelo dimensional (no generado todavía).
