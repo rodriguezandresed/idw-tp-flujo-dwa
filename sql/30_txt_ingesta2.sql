@@ -6,7 +6,7 @@ UPDATE DQM_CONTEXTO SET ingesta = 2, inicio = current_timestamp;
 -- El área temporal guarda solo la ingesta en curso: la Ingesta1 ya está en el DWA y en el DQM.
 DELETE FROM TXT_CATEGORIES; DELETE FROM TXT_CUSTOMERS; DELETE FROM TXT_EMPLOYEES; DELETE FROM TXT_EMPLOYEE_TERRITORIES;
 DELETE FROM TXT_ORDER_DETAILS; DELETE FROM TXT_ORDERS; DELETE FROM TXT_PRODUCTS; DELETE FROM TXT_REGIONS;
-DELETE FROM TXT_SHIPPERS; DELETE FROM TXT_SUPPLIERS; DELETE FROM TXT_TERRITORIES;
+DELETE FROM TXT_SHIPPERS; DELETE FROM TXT_SUPPLIERS; DELETE FROM TXT_TERRITORIES; DELETE FROM TXT_BAJAS;
 
 -- Novedades: mismas columnas que Ingesta1; todas con separador ','.
 INSERT INTO TXT_CUSTOMERS SELECT row_number() OVER (), * FROM read_csv('Datos-20261119/ingesta2/ingesta2/customers - novedades.csv', all_varchar = true, header = true, delim = ',');
@@ -35,12 +35,42 @@ INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas
 SELECT 2, '30_txt_ingesta2.sql', origen, destino, 'CARGA', leidas, escritas, leidas - escritas
 FROM (
               SELECT 'customers - novedades.csv' origen, 'TXT_CUSTOMERS' destino, (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/customers - novedades.csv', all_varchar = true, delim = ',')) leidas, (SELECT count(*) FROM TXT_CUSTOMERS) escritas
-    UNION ALL SELECT 'orders - novedades.csv', 'TXT_ORDERS', (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/orders - novedades.csv', all_varchar = true, delim = ',')), (SELECT count(*) FROM TXT_ORDERS)
-    UNION ALL SELECT 'order_details - novedades.csv', 'TXT_ORDER_DETAILS', (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/order_details - novedades.csv', all_varchar = true, delim = ',')), (SELECT count(*) FROM TXT_ORDER_DETAILS)
-    UNION ALL SELECT 'products - novedades.csv', 'TXT_PRODUCTS', (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/products - novedades.csv', all_varchar = true, delim = ',')), (SELECT count(*) FROM TXT_PRODUCTS)
-    UNION ALL SELECT 'customers_score.csv', 'TXT_CUSTOMERS_SCORE', (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/customers_score.csv', all_varchar = true, delim = ';')), (SELECT count(*) FROM TXT_CUSTOMERS_SCORE)
-    UNION ALL SELECT 'world-data-2023.csv', 'TXT_WORLD_DATA', (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/world-data-2023.csv', all_varchar = true, delim = ',', quote = '"', escape = '"', strict_mode = false)), (SELECT count(*) FROM TXT_WORLD_DATA)
+    UNION ALL SELECT 'orders - novedades.csv', 'TXT_ORDERS',
+        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/orders - novedades.csv', all_varchar = true, delim = ',')),
+        (SELECT count(*) FROM TXT_ORDERS)
+    UNION ALL SELECT 'order_details - novedades.csv', 'TXT_ORDER_DETAILS',
+        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/order_details - novedades.csv', all_varchar = true, delim = ',')),
+        (SELECT count(*) FROM TXT_ORDER_DETAILS)
+    UNION ALL SELECT 'products - novedades.csv', 'TXT_PRODUCTS',
+        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/products - novedades.csv', all_varchar = true, delim = ',')),
+        (SELECT count(*) FROM TXT_PRODUCTS)
+    UNION ALL SELECT 'customers_score.csv', 'TXT_CUSTOMERS_SCORE',
+        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/customers_score.csv', all_varchar = true, delim = ';')),
+        (SELECT count(*) FROM TXT_CUSTOMERS_SCORE)
+    UNION ALL SELECT 'world-data-2023.csv', 'TXT_WORLD_DATA',
+        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/world-data-2023.csv', all_varchar = true, delim = ',', quote = '"', escape = '"', strict_mode = false)),
+        (SELECT count(*) FROM TXT_WORLD_DATA)
 );
+
+-- Linaje de world-data: el campo renombrado y su encabezado original, por posición.
+INSERT INTO MET_LINAJE
+SELECT 'TXT_WORLD_DATA', t.column_name, 'world-data-2023.csv', o.column_name,
+       'texto tal como viene; encabezado renombrado', '30_txt_ingesta2.sql'
+FROM (SELECT column_name, column_index FROM duckdb_columns()
+      WHERE table_name = 'TXT_WORLD_DATA' AND column_name <> 'fila') t
+JOIN (SELECT column_name, row_number() OVER () + 1 AS column_index
+      FROM (DESCRIBE SELECT * FROM read_csv('Datos-20261119/ingesta2/ingesta2/world-data-2023.csv',
+            all_varchar = true, header = true, delim = ',', quote = '"', escape = '"', strict_mode = false))) o
+  USING (column_index);
+
+-- Bajas (opcional): bajas.csv en la carpeta de la ingesta, con tabla de origen y clave de negocio.
+-- Ninguna ingesta de la cátedra lo trae. Se lee junto con sql/bajas_plantilla.csv (solo encabezado)
+-- para que la lectura no falle cuando el archivo no está.
+SET VARIABLE bajas = (SELECT coalesce(list(file), []) FROM glob('Datos-20261119/ingesta2/ingesta2/bajas.csv'));
+INSERT INTO TXT_BAJAS SELECT row_number() OVER (), tabla, clave
+FROM read_csv(list_concat(['sql/bajas_plantilla.csv'], getvariable('bajas')), all_varchar = true, header = true, delim = ',');
+INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
+SELECT 2, '30_txt_ingesta2.sql', 'bajas.csv', 'TXT_BAJAS', 'CARGA', count(*), count(*), 0 FROM TXT_BAJAS;
 
 -- Reglas de validación de las tablas externas.
 INSERT INTO MET_FORMATO VALUES

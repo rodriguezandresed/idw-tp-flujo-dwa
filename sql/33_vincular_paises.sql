@@ -59,3 +59,18 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('DWA_DIM_PAIS','esperanza_vida','DWA','Esperanza de vida al nacer (años)'),
 ('DWA_DIM_PAIS','latitud','DWA','Latitud'),
 ('DWA_DIM_PAIS','longitud','DWA','Longitud');
+
+INSERT INTO MET_LINAJE VALUES
+('DWA_DIM_PAIS','nombre_world','MET_PAISES','pais_world','por pais = pais_estandar','33_vincular_paises.sql'),
+('DWA_DIM_PAIS','abreviatura','TMP_WORLD_DATA','abreviatura','por nombre_world','33_vincular_paises.sql'),
+('DWA_DIM_PAIS','capital','TMP_WORLD_DATA','capital','por nombre_world (texto corrupto ya en NULL)','33_vincular_paises.sql'),
+('DWA_DIM_PAIS','moneda','TMP_WORLD_DATA','moneda','por nombre_world','33_vincular_paises.sql'),
+('DWA_DIM_PAIS','poblacion','TMP_WORLD_DATA','poblacion','por nombre_world','33_vincular_paises.sql'),
+('DWA_DIM_PAIS','superficie_km2','TMP_WORLD_DATA','superficie_km2','por nombre_world','33_vincular_paises.sql'),
+('DWA_DIM_PAIS','densidad','TMP_WORLD_DATA','densidad','por nombre_world','33_vincular_paises.sql'),
+('DWA_DIM_PAIS','pbi','TMP_WORLD_DATA','pbi','por nombre_world','33_vincular_paises.sql'),
+('DWA_DIM_PAIS','pbi_per_capita','TMP_WORLD_DATA','pbi','pbi / poblacion','33_vincular_paises.sql'),
+('DWA_DIM_PAIS','tasa_desempleo','TMP_WORLD_DATA','tasa_desempleo','por nombre_world','33_vincular_paises.sql'),
+('DWA_DIM_PAIS','esperanza_vida','TMP_WORLD_DATA','esperanza_vida','por nombre_world','33_vincular_paises.sql'),
+('DWA_DIM_PAIS','latitud','TMP_WORLD_DATA','latitud','por nombre_world','33_vincular_paises.sql'),
+('DWA_DIM_PAIS','longitud','TMP_WORLD_DATA','longitud','por nombre_world','33_vincular_paises.sql');

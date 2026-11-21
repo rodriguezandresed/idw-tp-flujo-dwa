@@ -100,11 +100,11 @@ capas <- data.frame(
            "Producto de datos", "Data Quality Mart", "Metadata"),
   Contenido = c("Copia textual de cada CSV, más el número de línea de origen",
                 "Tipos y clave primaria del DER; solo tablas aceptadas por los controles",
-                "Estrella de ventas: siete dimensiones y un hecho, con campos enriquecidos",
-                "Historia de cada campo modificado por una actualización",
+                "Siete dimensiones y dos hechos (línea de pedido y pedido), con campos enriquecidos",
+                "Historia de cada campo modificado y versiones de cada fila de dimensión con su vigencia",
                 "Ventas de 1998 por mes, cliente y país",
                 "Ejecuciones, procesos, controles, errores, correcciones, perfil y decisiones",
-                "Scripts, entidades, atributos, reglas de formato, equivalencias de país y tableros"))
+                "Scripts, entidades, atributos, linaje, reglas de formato, equivalencias de país y tableros"))
 names(capas)[1] <- "Prefijo"
 knitr::kable(capas, booktabs = TRUE, caption = "Capas del DWA", linesep = "") |>
   kableExtra::kable_styling(latex_options = "HOLD_position", position = "center", font_size = 10) |>
@@ -165,25 +165,27 @@ Las `TMP_` tienen los tipos y la clave primaria del DER. Una tabla pasa de `TXT_
 
 La Metadata vive en `r v("select count(*) from duckdb_tables() where starts_with(table_name, 'MET_')")` tablas `MET_`. `MET_FORMATO` define la regla de validación de cada campo de origen (tipo, nulo permitido, clave primaria, referencia y dominio) y es lo que hace genéricos a los controles. `MET_PAISES` traduce los nombres de país entre fuentes. `MET_ENTIDADES` y `MET_ATRIBUTOS` describen cada tabla, vista y campo de la base con su capa; las completa `90_metadata.sql` a partir del catálogo de DuckDB y de las descripciones que cada script registra al crear sus objetos. Hoy describen `r v("select count(*) from MET_ENTIDADES")` objetos y los `r v("select count(*) from MET_ATRIBUTOS")` campos (los de las vistas remiten a la descripción de su vista), y marcan en qué ingesta se agregó o cambió cada uno. `MET_SCRIPTS` es el inventario de scripts y `MET_TABLEROS`, el de tableros.
 
+`MET_LINAJE` registra de dónde sale cada uno de los `r v("select count(distinct tabla || '.' || campo) from MET_LINAJE")` campos de `TXT_`, `TMP_`, `DWA_` y `DP01_`: tabla y campo de origen, transformación y script. El linaje de `TXT_` (desde el CSV) y de `TMP_` (desde la `TXT_` del mismo nombre) se genera del catálogo; el del DWA y el del DP01 se escribe junto al script que carga cada tabla. Así se puede seguir un dato hasta el archivo: `DP01_VENTAS_CLIENTE_PAIS.pbi_per_capita` sale de `DWA_DIM_PAIS.pbi_per_capita`, que es `pbi / poblacion` de `TMP_WORLD_DATA`, y `pbi` es la columna ``r v("select origen_campo from MET_LINAJE where tabla = 'TXT_WORLD_DATA' and campo = 'pbi'")`` de `world-data-2023.csv`. Un test verifica que todo campo de esas capas tenga linaje y que cada origen nombrado exista en la base. El diseño de las tablas `DQM_`, `MET_` y `DWM_` está en el Anexo (Figuras 6 a 8).
+
 # Modelo dimensional
 
-El proceso de negocio modelado es la venta. El grano elegido es la línea de pedido (un producto dentro de un pedido), el nivel más atómico de los datos, para no perder detalle y poder agregar después. El modelo es una estrella con el hecho `DWA_FACT_VENTAS` y siete dimensiones (Figura 2).
+El proceso de negocio modelado es la venta. El grano principal es la línea de pedido (un producto dentro de un pedido), el nivel más atómico de los datos, para no perder detalle y poder agregar después. El flete, en cambio, es un dato del pedido y no de la línea, y hay pedidos sin líneas (11078 a 11080 en la Ingesta1). Por eso el modelo tiene dos hechos que comparten dimensiones, una constelación: `DWA_FACT_VENTAS` con grano línea de pedido y `DWA_FACT_PEDIDOS` con grano pedido (Figura 2). No es una estrella pura: la dimensión cliente apunta a la dimensión país, que en ese tramo forma un copo de nieve.
 
 ```{r fig-estrella, fig.cap="Modelo dimensional del DWA. Elaboración propia.", out.width="92%"}
 knitr::include_graphics("fig_estrella.png")
 ```
 
-Las medidas del hecho son la cantidad y los importes, aditivas en todas las dimensiones, y el precio unitario y el descuento, no aditivas (se promedian, no se suman). `DWA_DIM_PEDIDO` guarda la cabecera del pedido: fechas, flete y datos de envío. Es necesaria porque hay pedidos sin líneas (11078 a 11080 en la Ingesta1) que no tendrían otro lugar en el DWA, y porque el flete es un dato del pedido y no de la línea.
+En `DWA_FACT_VENTAS` la cantidad y los importes son aditivos en todas las dimensiones; el precio unitario y el descuento no lo son (se promedian, no se suman). En `DWA_FACT_PEDIDOS` el flete, las unidades y los importes son aditivos, y la cantidad de líneas y los días de entrega se promedian. El flete también figura en el hecho de ventas, prorrateado por importe (`flete_asignado`), para poder cruzarlo con el producto. `DWA_DIM_PEDIDO` guarda solo atributos descriptivos de la cabecera: fechas, datos de envío y las claves de negocio con que se derivan las claves de los dos hechos.
 
 Las dimensiones usan claves subrogadas UUID v7, que se generan sin coordinación y quedan ordenadas por momento de alta; la clave de negocio de origen se conserva en cada dimensión. La dimensión tiempo usa una clave inteligente `AAAAMMDD` (con 0 para fecha desconocida), la convención habitual para calendarios.
 
 No se pasaron al DWA los territorios y regiones de venta (no se usan para analizar ventas en esta consigna), las fotos y notas de empleados, ni teléfonos, fax y página web de clientes y proveedores, salvo el teléfono de cliente y transportista. Categoría y proveedor se desnormalizaron en la dimensión producto.
 
-La capa de **Memoria** es `DWM_HISTORIA`: una fila por cada campo que cambia en una actualización, con valor anterior, valor nuevo e ingesta. Así la dimensión guarda el valor vigente y la historia queda consultable aparte. La capa de **Enriquecimiento** son los campos derivados, que `23_enriquecer.sql` recalcula después de cada carga:
+La capa de **Memoria** tiene dos tablas. `DWM_HISTORIA` guarda una fila por cada campo que cambia, con valor anterior, valor nuevo e ingesta. `DWM_VERSIONES` guarda cada versión de cada fila de dimensión con su vigencia: ingesta y momento desde y hasta, y la fila completa en JSON (una dimensión lentamente cambiante de tipo 2, llevada a la Memoria). La dimensión del DWA conserva el valor vigente, así los hechos no cambian de clave; la versión de cualquier fila en cualquier ingesta se consulta en la Memoria con la macro `dwm_al(entidad, ingesta)`. La capa de **Enriquecimiento** son los campos derivados, que `23_enriquecer.sql` recalcula después de cada carga:
 
-- en el hecho: importe bruto, importe neto de descuento, flete del pedido prorrateado por importe, días entre pedido y envío y entrega tardía;
-- en el pedido: importe total, cantidad de líneas, días de entrega y entrega tardía;
-- en el cliente: cantidad de pedidos, ventas totales, primera y última compra;
+- en el hecho de ventas: importe bruto, importe neto de descuento, flete del pedido prorrateado por importe, días entre pedido y envío y entrega tardía;
+- en el hecho de pedidos: cantidad de líneas, unidades, importe bruto y total, días de entrega y entrega tardía;
+- en el cliente: cantidad de pedidos, ventas totales, primera y última compra (solo pedidos activos);
 - en el empleado: nombre del jefe y antigüedad;
 - en el país: PBI per cápita (Ingesta2).
 
@@ -212,7 +214,7 @@ Los controles de integración corren sobre las `TMP_` y buscan las referencias t
 
 # Ingesta inicial
 
-La carga del DWA respeta el orden de prevalencia: primero las dimensiones que no dependen de otras (tiempo, país, transportista, empleado, producto, cliente), después el pedido y por último el hecho. Cada entidad se carga con el mismo procedimiento: los valores de la `TMP_` se comparan campo por campo con los del DWA, los cambios se guardan en la Memoria, se actualizan las filas cambiadas y se dan de alta las claves nuevas. En la carga inicial todas son altas.
+La carga del DWA respeta el orden de prevalencia: primero las dimensiones que no dependen de otras (tiempo, país, transportista, empleado, producto, cliente), después el pedido, el hecho de pedidos y por último el de ventas. Cada entidad se carga con el mismo procedimiento: los valores de la `TMP_` se comparan campo por campo con los del DWA, los cambios se guardan en la Memoria, se actualizan las filas cambiadas y se dan de alta las claves nuevas. En la carga inicial todas son altas.
 
 ```{r carga-i1}
 c_i1 <- q("select destino as Destino, origen as Origen, filas_escritas as Filas
@@ -226,7 +228,7 @@ knitr::kable(c_i1, booktabs = TRUE, caption = "Carga inicial del DWA, en orden d
   kableExtra::column_spec(3, width = "1.6cm")
 ```
 
-El hecho quedó con `r n(v("select count(*) from DWA_FACT_VENTAS where ingesta_alta = 1"))` líneas, todas las del CSV, y su importe neto coincide con el calculado directamente sobre `order_details.csv`. Los pedidos 11078 a 11080 quedaron en la dimensión pedido con fecha desconocida y sin líneas en el hecho.
+El hecho quedó con `r n(v("select count(*) from DWA_FACT_VENTAS where ingesta_alta = 1"))` líneas, todas las del CSV, y su importe neto coincide con el calculado directamente sobre `order_details.csv`. Los pedidos 11078 a 11080 quedaron en la dimensión pedido con fecha desconocida y en el hecho de pedidos con cero líneas. `25_memoria.sql` abrió la primera versión de las `r n(v("select count(*) from DWM_VERSIONES where ingesta_desde = 1"))` filas de dimensión.
 
 # Actualización
 
@@ -266,13 +268,17 @@ knitr::kable(m, booktabs = TRUE, caption = "Modificaciones registradas en la Mem
 
 *Nota.* Valores anteriores y nuevos de cada campo en `DWM_HISTORIA`.
 
-Las altas fueron los pedidos 11081 a 11083 y las `r v("select count(*) from DWA_FACT_VENTAS where ingesta_alta = 2")` líneas de los seis pedidos. Las modificaciones fueron de tres tipos. En clientes, ALFKI cambió razón social, cargo del contacto y ciudad, y ANATR cambió dirección y ciudad; su código postal y su país ya habían quedado iguales a los nuevos por las correcciones de la Ingesta1. En productos cambió el precio de lista de tres productos (6, 7 y 12). Los pedidos 11078 a 11080, que en la Ingesta1 eran copias sin fecha, llegaron con otro cliente, otras fechas y otro envío: por prevalencia de la ingesta más reciente se actualizaron, y cada campo cambiado quedó en la Memoria. La Ingesta2 no trae bajas; las dimensiones tienen un campo `activo` para registrarlas como baja lógica.
+Las altas fueron los pedidos 11081 a 11083 y las `r v("select count(*) from DWA_FACT_VENTAS where ingesta_alta = 2")` líneas de los seis pedidos. Las modificaciones fueron de tres tipos. En clientes, ALFKI cambió razón social, cargo del contacto y ciudad, y ANATR cambió dirección y ciudad; su código postal y su país ya habían quedado iguales a los nuevos por las correcciones de la Ingesta1. En productos cambió el precio de lista de tres productos (6, 7 y 12). Los pedidos 11078 a 11080, que en la Ingesta1 eran copias sin fecha, llegaron con otro cliente, otras fechas, otro envío y otro flete: por prevalencia de la ingesta más reciente se actualizaron, y cada campo cambiado quedó en la Memoria (el flete, en el hecho de pedidos).
+
+Cada fila tocada por la Ingesta2 recibió una versión nueva en `DWM_VERSIONES` (`r v("select count(*) from DWM_VERSIONES where ingesta_desde = 2")` en total, porque el score y los datos de país también modifican clientes y países) y su versión anterior quedó cerrada con la ingesta y el momento en que dejó de valer. Por ejemplo, ALFKI figura en la versión 1 con ciudad ``r v("select fila->>'ciudad' from DWM_VERSIONES where entidad = 'DWA_DIM_CLIENTE' and clave = 'ALFKI' and version = 1")`` (vigente en la Ingesta1) y en la versión 2 con ``r v("select fila->>'ciudad' from DWM_VERSIONES where entidad = 'DWA_DIM_CLIENTE' and clave = 'ALFKI' and version = 2")``, y `dwm_al('DWA_DIM_PRODUCTO', 1)` devuelve el precio de lista del producto 6 al cierre de la Ingesta1, `r n(as.numeric(v("select fila->>'precio_lista' from dwm_al('DWA_DIM_PRODUCTO', 1) where clave = '6'")), 2)`, que en el DWA hoy es `r n(v("select precio_lista from DWA_DIM_PRODUCTO where producto_id = 6"), 2)`.
+
+Ninguna de las dos ingestas trae bajas, pero el flujo las admite. Si la carpeta de una ingesta trae un archivo `bajas.csv` (tabla de origen y clave), `22_cargar_dwa.sql` valida que la tabla sea una de las cinco con baja lógica (clientes, pedidos, productos, empleados y transportistas) y que la clave ya esté en el DWA. Si vale, la fila pasa a `activo = false`, el cambio queda en `DWM_HISTORIA` y en una versión nueva con motivo `BAJA`, y la huella en `DQM_PROCESOS`; si no vale, queda en `DQM_ERRORES` y no se aplica. Nada se borra: un pedido dado de baja conserva sus líneas en el hecho, pero deja de contar en el DP01 y en los totales del cliente. Con estos datos el proceso corre en las dos ingestas con cero bajas; un test lo ejercita sobre una copia del flujo con un `bajas.csv` que da de baja un cliente y un pedido e incluye una clave inexistente.
 
 Para vincular los países (paso 10), `MET_PAISES` traduce el nombre del DWA al de `world-data-2023` en los tres casos que difieren (UK, USA e Ireland). `DWA_DIM_PAIS` recibió población, superficie, densidad, PBI, desempleo, esperanza de vida, coordenadas, capital y moneda, más el PBI per cápita como campo enriquecido; los `r v("select count(*) from DWA_DIM_PAIS")` países del DWA quedaron vinculados. Los números del archivo vienen con formato (`$`, separadores de miles, `%`) y se convierten al pasar a `TMP_`. El score (paso 11) se agregó a la dimensión cliente: `r v("select count(*) from DWA_DIM_CLIENTE where score is not null")` clientes lo tienen y `r v("select count(*) from DWA_DIM_CLIENTE where score is null")` no figuran en el archivo, así que quedan sin score.
 
 # Producto de datos
 
-`DP01_VENTAS_CLIENTE_PAIS` resume las ventas de 1998 por mes, cliente y país: pedidos, unidades, importe bruto y neto, descuento otorgado, flete y pedidos tardíos. Incluye dos datos de la Ingesta2, el score del cliente y la población y el PBI per cápita del país, para ver qué clientes y mercados sostienen las ventas del último año y si el score y la riqueza del país acompañan lo vendido. Tiene `r v("select count(*) from DP01_VENTAS_CLIENTE_PAIS")` filas y `r n(v("select sum(importe_neto) from DP01_VENTAS_CLIENTE_PAIS"), 2)` de ventas netas, el mismo total que el hecho para 1998. Su publicación queda en `DQM_PROCESOS` y su descripción, campo por campo, en la Metadata.
+`DP01_VENTAS_CLIENTE_PAIS` resume las ventas de 1998 de los pedidos activos por mes, cliente y país: pedidos, unidades, importe bruto y neto, descuento otorgado, flete y pedidos tardíos. Incluye dos datos de la Ingesta2, el score del cliente y la población y el PBI per cápita del país, para ver qué clientes y mercados sostienen las ventas del último año y si el score y la riqueza del país acompañan lo vendido. Tiene `r v("select count(*) from DP01_VENTAS_CLIENTE_PAIS")` filas y `r n(v("select sum(importe_neto) from DP01_VENTAS_CLIENTE_PAIS"), 2)` de ventas netas, el mismo total que el hecho para 1998. Su publicación queda en `DQM_PROCESOS` y su descripción, campo por campo, en la Metadata.
 
 # Tableros
 
@@ -295,7 +301,7 @@ knitr::include_graphics("fig_tablero_calidad.jpg")
 - Los pedidos 11078 a 11080 aparecen en las dos ingestas con datos distintos: en la primera son copias sin fecha de otros pedidos y en la segunda, pedidos reales. Se decidió cargarlos igual y dejar que la Ingesta2 los actualice, con la historia en la Memoria; la alternativa era descartarlos como duplicados.
 - `world-data-2023.csv` llegó con caracteres corruptos en nombres de capitales, ciudades y un país. No hay forma de recuperarlos desde los datos: se anularon y la fila del país ilegible se rechazó.
 - El código postal perdió el cero inicial en el origen. La corrección está confirmada por la fuente solo para ANATR; en los otros siete clientes se infiere de la regla de cinco dígitos del país.
-- La consigna pide SQL estándar. Todas las transformaciones son SQL, pero se usaron funciones propias de DuckDB donde el estándar no alcanza: lectura de CSV (`read_csv`), `UNPIVOT` para validar todos los campos con una sola consulta, macros, `TRY_CAST` y la generación de UUID.
+- La consigna pide SQL estándar. Todas las transformaciones son SQL, pero se usaron funciones propias de DuckDB donde el estándar no alcanza: lectura de CSV (`read_csv`), `UNPIVOT` para validar todos los campos con una sola consulta, macros, `TRY_CAST`, el tipo `JSON` de las versiones de la Memoria y la generación de UUID.
 
 \newpage
 
@@ -316,6 +322,22 @@ streamlit run tablero/app.py     # tableros
 
 ```{r der-origen, fig.cap="DER de la base transaccional Northwind (provisto por la cátedra).", out.width="85%"}
 knitr::include_graphics("Datos-20261119/northwind-er-diagram.png")
+```
+
+## DER de las capas de control
+
+Generados desde el catálogo de `dwa.duckdb` con `figuras.py`. Las relaciones son lógicas (campos que comparten): la base no declara claves foráneas entre estas tablas.
+
+```{r der-dqm, fig.cap="DER del Data Quality Mart. Elaboración propia.", out.width="88%"}
+knitr::include_graphics("fig_der_dqm.png")
+```
+
+```{r der-met, fig.cap="DER de la Metadata. Elaboración propia.", out.width="88%"}
+knitr::include_graphics("fig_der_met.png")
+```
+
+```{r der-dwm, fig.cap="DER de la Memoria. Elaboración propia.", out.width="88%"}
+knitr::include_graphics("fig_der_dwm.png")
 ```
 
 ## Estructuras
@@ -340,7 +362,7 @@ knitr::kable(est, booktabs = TRUE, caption = "Tablas de la base por capa", lines
   kableExtra::column_spec(4, width = "1.8cm")
 ```
 
-*Nota.* Filas al final de la corrida: las `TXT_` y `TMP_` contienen la Ingesta2. La descripción de cada campo está en `MET_ATRIBUTOS`; el modelo dimensional, en la Figura 2.
+*Nota.* Filas al final de la corrida: las `TXT_` y `TMP_` contienen la Ingesta2. La descripción de cada campo está en `MET_ATRIBUTOS`; el modelo dimensional, en la Figura 2, y las capas de control, en las Figuras 6 a 8.
 
 ## Scripts
 

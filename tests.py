@@ -36,7 +36,7 @@ FILAS_CSV_I2 = {"customers": 2, "orders": 6, "order_details": 14,
                 "products": 3, "customers_score": 84, "world_data": 195}
 DWA_ORDEN = ["DWA_DIM_TIEMPO", "DWA_DIM_PAIS", "DWA_DIM_TRANSPORTISTA",
              "DWA_DIM_EMPLEADO", "DWA_DIM_PRODUCTO", "DWA_DIM_CLIENTE",
-             "DWA_DIM_PEDIDO", "DWA_FACT_VENTAS"]
+             "DWA_DIM_PEDIDO", "DWA_FACT_PEDIDOS", "DWA_FACT_VENTAS"]
 
 TESTS = []
 
@@ -282,7 +282,7 @@ def _():
 @test("T2.9", "La carga del DWA respeta el orden de prevalencia")
 def _():
     orden = [r[0] for r in q("""select destino from DQM_PROCESOS
-                               where ingesta = 1 and destino like 'DWA_%'
+                               where ingesta = 1 and destino like 'DWA_%' and accion <> 'BAJA'
                                group by destino order by min(proceso_id)""")]
     assert orden == DWA_ORDEN, orden
 
@@ -293,6 +293,46 @@ def _():
     for ing in (1, 2):
         got = {r[0] for r in q("select distinct tabla from DQM_PERFIL where ingesta = ? and tabla like 'DWA%'", ing)}
         assert got == dwa, (ing, got ^ dwa)
+
+
+@test("T2.11", "Linaje: cada campo de TXT, TMP, DWA y DP01 tiene origen, y el origen existe")
+def _():
+    sin = q("""select table_name, column_name from duckdb_columns() c
+               where schema_name = 'main' and not internal
+               and regexp_matches(table_name, '^(TXT|TMP|DWA|DP01)_')
+               and not exists (select 1 from MET_LINAJE l
+                 where l.tabla = c.table_name and lower(l.campo) = lower(c.column_name))""")
+    assert not sin, (len(sin), sin[:8])
+    # Origen que nombra una tabla de la base: la tabla y el campo existen.
+    roto = q("""select l.tabla, l.campo, l.origen_tabla, l.origen_campo from MET_LINAJE l
+                where l.origen_tabla in (select table_name from duckdb_tables())
+                and l.origen_campo is not null
+                and not exists (select 1 from duckdb_columns() c
+                  where c.table_name = l.origen_tabla and lower(c.column_name) = lower(l.origen_campo))""")
+    assert not roto, roto[:8]
+    # Origen que no es tabla de la base: es un CSV de la ingesta.
+    otros = q("""select distinct origen_tabla from MET_LINAJE
+                 where origen_tabla is not null and origen_tabla not in (select table_name from duckdb_tables())
+                 and origen_tabla not like '%.csv'""")
+    assert not otros, otros
+
+
+@test("T2.12", "Pedido: la dimensión no tiene medidas; flete y totales en DWA_FACT_PEDIDOS")
+def _():
+    cols = {r[0] for r in q("select column_name from duckdb_columns() where table_name = 'DWA_DIM_PEDIDO'")}
+    assert not cols & {"flete", "importe_total", "cantidad_lineas", "dias_entrega", "entrega_tardia"}, cols
+    assert v("select count(*) from DWA_FACT_PEDIDOS") == 836
+    assert v("select count(distinct pedido_sk) from DWA_FACT_PEDIDOS") == 836
+    assert v("select count(*) from DWA_FACT_PEDIDOS where cantidad_lineas = 0") == 0
+    flete_csv = v("""select sum(freight) from read_csv('Datos-20261119/ingesta1/ingesta1/orders.csv', delim = ';')
+                     where orderID not in (11078, 11079, 11080)""") + \
+        v("select sum(freight) from read_csv('Datos-20261119/ingesta2/ingesta2/orders - novedades.csv')")
+    assert abs(float(v("select sum(flete) from DWA_FACT_PEDIDOS")) - flete_csv) < 0.01
+    assert v("""select count(*) from DWA_FACT_PEDIDOS p
+                join (select pedido_sk, sum(importe_neto) s from DWA_FACT_VENTAS group by pedido_sk) f using (pedido_sk)
+                where abs(p.importe_total - f.s) > 0.001""") == 0
+    for fk in ["cliente_sk", "empleado_sk", "transportista_sk", "fecha_pedido_sk"]:
+        assert v(f"select count(*) from DWA_FACT_PEDIDOS where {fk} is null") == 0, fk
 
 
 # ---------------------------------------------------------------- T3
@@ -402,6 +442,74 @@ def _():
     assert v("select capital from DWA_DIM_PAIS where pais = 'Brazil'") is None
     assert v("""select count(*) from DWA_DIM_PAIS
                 where capital like '%' || chr(65533) || '%' or pais like '%' || chr(65533) || '%'""") == 0
+
+
+@test("T3.12", "Memoria con vigencia: versiones por ingesta y foto al cierre de cada una")
+def _():
+    dims = ["DWA_DIM_PAIS", "DWA_DIM_TRANSPORTISTA", "DWA_DIM_EMPLEADO", "DWA_DIM_PRODUCTO",
+            "DWA_DIM_CLIENTE", "DWA_DIM_PEDIDO"]
+    for d in dims:
+        filas = v(f"select count(*) from {d}")
+        vig = v("select count(*) from DWM_VERSIONES where entidad = ? and vigente", d)
+        assert filas == vig, (d, filas, vig)
+    assert v("""select count(*) from (select entidad, clave from DWM_VERSIONES where vigente
+                group by all having count(*) > 1)""") == 0
+    assert v("select count(*) from DWM_VERSIONES where vigente <> (ingesta_hasta is null)") == 0
+    assert v("select count(*) from DWM_VERSIONES where vigente_hasta < vigente_desde") == 0
+    alfki = q("""select version, ingesta_desde, ingesta_hasta, fila->>'ciudad' from DWM_VERSIONES
+                 where entidad = 'DWA_DIM_CLIENTE' and clave = 'ALFKI' order by version""")
+    assert alfki == [(1, 1, 2, "Berlin"), (2, 2, None, "Frankfurt")], alfki
+    precios = dict(q("""select clave, (fila->>'precio_lista')::decimal(10,2)
+                        from dwm_al('DWA_DIM_PRODUCTO', 1) where clave in ('6', '7', '12')"""))
+    from decimal import Decimal as D
+    assert precios == {"6": D("25.00"), "7": D("30.00"), "12": D("38.00")}, precios
+    assert v("select count(*) from dwm_al('DWA_DIM_PEDIDO', 1)") == 833
+    assert v("select count(*) from dwm_al('DWA_DIM_PEDIDO', 2)") == 836
+
+
+@test("T3.13", "Bajas: sin bajas en los datos; con bajas inyectadas, baja lógica con historia y DQM")
+def _():
+    assert q("""select filas_leidas, filas_escritas, filas_rechazadas from DQM_PROCESOS
+                where accion = 'BAJA' order by ingesta""") == [(0, 0, 0), (0, 0, 0)]
+    assert v("select count(*) from DWA_DIM_CLIENTE where not activo") == 0
+    # Copia del flujo con un bajas.csv en la Ingesta2: dos claves válidas y una inexistente.
+    import shutil
+    import subprocess
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="idw_bajas_")
+    try:
+        for x in ["sql", "Datos-20261119"]:
+            shutil.copytree(x, os.path.join(tmp, x))
+        shutil.copy("run.py", tmp)
+        with open(os.path.join(tmp, "Datos-20261119/ingesta2/ingesta2/bajas.csv"), "w", encoding="utf-8") as f:
+            f.write("tabla,clave\ncustomers,WHITC\norders,11077\nproducts,999\n")
+        r = subprocess.run([sys.executable, "run.py"], cwd=tmp, capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout[-800:]
+        c = duckdb.connect(os.path.join(tmp, "dwa.duckdb"), read_only=True)
+        w = lambda s: c.execute(s).fetchall()  # noqa: E731
+        assert w("""select filas_leidas, filas_escritas, filas_rechazadas from DQM_PROCESOS
+                    where ingesta = 2 and accion = 'BAJA'""") == [(3, 2, 1)]
+        assert w("select activo, ingesta_modif from DWA_DIM_CLIENTE where cliente_id = 'WHITC'") == [(False, 2)]
+        assert w("select activo from DWA_DIM_PEDIDO where pedido_id = 11077") == [(False,)]
+        assert set(w("""select entidad, clave, valor_anterior, valor_nuevo from DWM_HISTORIA
+                        where ingesta = 2 and campo = 'activo'""")) == {
+            ("DWA_DIM_CLIENTE", "WHITC", "true", "false"), ("DWA_DIM_PEDIDO", "11077", "true", "false")}
+        assert w("""select motivo from DWM_VERSIONES where entidad = 'DWA_DIM_CLIENTE'
+                    and clave = 'WHITC' and vigente""") == [("BAJA",)]
+        assert w("select tabla, valor from DQM_ERRORES where ingesta = 2 and tipo_control = 'BAJA'") == \
+            [("products", "999")]
+        # El pedido dado de baja sale del DP01; sus líneas siguen en el hecho.
+        assert w("""select count(*) from DWA_FACT_VENTAS f join DWA_DIM_PEDIDO p using (pedido_sk)
+                    where p.pedido_id = 11077""")[0][0] > 0
+        dp = w("select sum(importe_neto) from DP01_VENTAS_CLIENTE_PAIS")[0][0]
+        activo = w("""select sum(f.importe_neto) from DWA_FACT_VENTAS f
+                      join DWA_DIM_PEDIDO p using (pedido_sk)
+                      join DWA_DIM_TIEMPO t on t.fecha_sk = f.fecha_pedido_sk
+                      where t.anio = 1998 and p.activo""")[0][0]
+        assert abs(dp - activo) < 0.01, (dp, activo)
+        c.close()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- T4

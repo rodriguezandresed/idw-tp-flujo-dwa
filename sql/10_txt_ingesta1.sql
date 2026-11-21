@@ -26,6 +26,7 @@ CREATE TABLE TXT_SUPPLIERS (fila INTEGER, supplierID VARCHAR, companyName VARCHA
     address VARCHAR, city VARCHAR, region VARCHAR, postalCode VARCHAR, country VARCHAR, phone VARCHAR, fax VARCHAR,
     homePage VARCHAR);
 CREATE TABLE TXT_TERRITORIES (fila INTEGER, territoryid VARCHAR, territorydescription VARCHAR, regionid VARCHAR);
+CREATE TABLE TXT_BAJAS (fila INTEGER, tabla VARCHAR, clave VARCHAR);
 
 -- Paso 3c. Bajar los CSV. Separador por archivo: customers y orders usan ';'.
 INSERT INTO TXT_CATEGORIES SELECT row_number() OVER (), * FROM read_csv('Datos-20261119/ingesta1/ingesta1/categories.csv', all_varchar = true, header = true, delim = ',');
@@ -44,18 +45,49 @@ INSERT INTO TXT_TERRITORIES SELECT row_number() OVER (), * FROM read_csv('Datos-
 INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
 SELECT 1, '10_txt_ingesta1.sql', origen, destino, 'CARGA', leidas, escritas, leidas - escritas
 FROM (
-    SELECT 'categories.csv' origen, 'TXT_CATEGORIES' destino, (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/categories.csv', all_varchar = true, delim = ',')) leidas, (SELECT count(*) FROM TXT_CATEGORIES) escritas
-    UNION ALL SELECT 'customers.csv', 'TXT_CUSTOMERS', (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/customers.csv', all_varchar = true, delim = ';')), (SELECT count(*) FROM TXT_CUSTOMERS)
-    UNION ALL SELECT 'employees.csv', 'TXT_EMPLOYEES', (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/employees.csv', all_varchar = true, delim = ',')), (SELECT count(*) FROM TXT_EMPLOYEES)
-    UNION ALL SELECT 'employee_territories.csv', 'TXT_EMPLOYEE_TERRITORIES', (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/employee_territories.csv', all_varchar = true, delim = ',')), (SELECT count(*) FROM TXT_EMPLOYEE_TERRITORIES)
-    UNION ALL SELECT 'order_details.csv', 'TXT_ORDER_DETAILS', (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/order_details.csv', all_varchar = true, delim = ',')), (SELECT count(*) FROM TXT_ORDER_DETAILS)
-    UNION ALL SELECT 'orders.csv', 'TXT_ORDERS', (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/orders.csv', all_varchar = true, delim = ';')), (SELECT count(*) FROM TXT_ORDERS)
-    UNION ALL SELECT 'products.csv', 'TXT_PRODUCTS', (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/products.csv', all_varchar = true, delim = ',')), (SELECT count(*) FROM TXT_PRODUCTS)
-    UNION ALL SELECT 'regions.csv', 'TXT_REGIONS', (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/regions.csv', all_varchar = true, delim = ',')), (SELECT count(*) FROM TXT_REGIONS)
-    UNION ALL SELECT 'shippers.csv', 'TXT_SHIPPERS', (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/shippers.csv', all_varchar = true, delim = ',')), (SELECT count(*) FROM TXT_SHIPPERS)
-    UNION ALL SELECT 'suppliers.csv', 'TXT_SUPPLIERS', (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/suppliers.csv', all_varchar = true, delim = ',')), (SELECT count(*) FROM TXT_SUPPLIERS)
-    UNION ALL SELECT 'territories.csv', 'TXT_TERRITORIES', (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/territories.csv', all_varchar = true, delim = ',')), (SELECT count(*) FROM TXT_TERRITORIES)
+    SELECT 'categories.csv' origen, 'TXT_CATEGORIES' destino,
+        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/categories.csv', all_varchar = true, delim = ',')) leidas,
+        (SELECT count(*) FROM TXT_CATEGORIES) escritas
+    UNION ALL SELECT 'customers.csv', 'TXT_CUSTOMERS',
+        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/customers.csv', all_varchar = true, delim = ';')),
+        (SELECT count(*) FROM TXT_CUSTOMERS)
+    UNION ALL SELECT 'employees.csv', 'TXT_EMPLOYEES',
+        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/employees.csv', all_varchar = true, delim = ',')),
+        (SELECT count(*) FROM TXT_EMPLOYEES)
+    UNION ALL SELECT 'employee_territories.csv', 'TXT_EMPLOYEE_TERRITORIES',
+        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/employee_territories.csv', all_varchar = true, delim = ',')),
+        (SELECT count(*) FROM TXT_EMPLOYEE_TERRITORIES)
+    UNION ALL SELECT 'order_details.csv', 'TXT_ORDER_DETAILS',
+        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/order_details.csv', all_varchar = true, delim = ',')),
+        (SELECT count(*) FROM TXT_ORDER_DETAILS)
+    UNION ALL SELECT 'orders.csv', 'TXT_ORDERS',
+        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/orders.csv', all_varchar = true, delim = ';')),
+        (SELECT count(*) FROM TXT_ORDERS)
+    UNION ALL SELECT 'products.csv', 'TXT_PRODUCTS',
+        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/products.csv', all_varchar = true, delim = ',')),
+        (SELECT count(*) FROM TXT_PRODUCTS)
+    UNION ALL SELECT 'regions.csv', 'TXT_REGIONS',
+        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/regions.csv', all_varchar = true, delim = ',')),
+        (SELECT count(*) FROM TXT_REGIONS)
+    UNION ALL SELECT 'shippers.csv', 'TXT_SHIPPERS',
+        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/shippers.csv', all_varchar = true, delim = ',')),
+        (SELECT count(*) FROM TXT_SHIPPERS)
+    UNION ALL SELECT 'suppliers.csv', 'TXT_SUPPLIERS',
+        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/suppliers.csv', all_varchar = true, delim = ',')),
+        (SELECT count(*) FROM TXT_SUPPLIERS)
+    UNION ALL SELECT 'territories.csv', 'TXT_TERRITORIES',
+        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta1/ingesta1/territories.csv', all_varchar = true, delim = ',')),
+        (SELECT count(*) FROM TXT_TERRITORIES)
 );
+
+-- Bajas (opcional): bajas.csv en la carpeta de la ingesta, con tabla de origen y clave de negocio.
+-- Ninguna ingesta de la cátedra lo trae. Se lee junto con sql/bajas_plantilla.csv (solo encabezado)
+-- para que la lectura no falle cuando el archivo no está.
+SET VARIABLE bajas = (SELECT coalesce(list(file), []) FROM glob('Datos-20261119/ingesta1/ingesta1/bajas.csv'));
+INSERT INTO TXT_BAJAS SELECT row_number() OVER (), tabla, clave
+FROM read_csv(list_concat(['sql/bajas_plantilla.csv'], getvariable('bajas')), all_varchar = true, header = true, delim = ',');
+INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
+SELECT 1, '10_txt_ingesta1.sql', 'bajas.csv', 'TXT_BAJAS', 'CARGA', count(*), count(*), 0 FROM TXT_BAJAS;
 
 -- Vista larga: una fila por (tabla, fila, campo, valor) de todas las TXT_.
 -- Es la base de los scripts genéricos de perfilado, validación y corrección.
@@ -106,6 +138,9 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('TXT_SHIPPERS','*','Temporal sin formato','Copia textual de shippers.csv'),
 ('TXT_SUPPLIERS','*','Temporal sin formato','Copia textual de suppliers.csv'),
 ('TXT_TERRITORIES','*','Temporal sin formato','Copia textual de territories.csv'),
+('TXT_BAJAS','*','Temporal sin formato','Copia textual de bajas.csv de la ingesta (opcional; vacía si no viene)'),
+('TXT_BAJAS','tabla','Temporal sin formato','Tabla de origen de la clave dada de baja (customers, orders, products, employees, shippers)'),
+('TXT_BAJAS','clave','Temporal sin formato','Clave de negocio dada de baja'),
 ('V_TXT_LARGO','*','Temporal sin formato','Todas las TXT_ en formato largo (tabla, fila, campo, valor)'),
 ('V_TXT_TIPADO','*','Temporal sin formato','V_TXT_LARGO con la regla de MET_FORMATO y el valor interpretado (nulo, numérico)'),
 ('V_CLAVES_DWA','*','DWA','Claves de negocio ya cargadas en el DWA, con el nombre de tabla y campo de origen'),

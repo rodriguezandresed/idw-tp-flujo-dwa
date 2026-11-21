@@ -30,3 +30,6 @@ FROM DWA_DIM_CLIENTE;
 
 INSERT INTO MET_DESCRIPCIONES VALUES
 ('DWA_DIM_CLIENTE','score','DWA','Score del cliente de 1 a 5 (customers_score); NULL si no tiene');
+
+INSERT INTO MET_LINAJE VALUES
+('DWA_DIM_CLIENTE','score','TMP_CUSTOMERS_SCORE','score','por customerID (fila fuera de dominio ya descartada)','34_vincular_score.sql');

@@ -55,7 +55,11 @@ streamlit run tablero/app.py
 | Procesamiento parcial (19/11/2026) | Una fila que conserva un error después de corregir no pasa a `TMP_` (`filas_rechazadas`); antes el paso a `TMP_` fallaba si quedaba alguna. Decisión por ingesta en `DQM_DECISIONES` (etapa `INGESTA_GLOBAL`): CANCELADA si se rechaza alguna tabla, PARCIAL si hay filas rechazadas, TOTAL si no. Ingesta1 TOTAL, Ingesta2 PARCIAL (1 fila de world-data). El porcentaje de filas con error antes de corregir queda como indicador informativo |
 | Perfil del DWA (19/11/2026) | `24_perfilar_dwa.sql` perfila las tablas del DWA después de cada carga (paso 7, descriptivos de cada entidad procesada) |
 | Metadata completa (19/11/2026) | Todos los campos tienen descripción, incluidos DQM y MET; los de vistas remiten a su vista. `MET_ENTIDADES.filas` pasó a `filas_estimadas` porque el catálogo de DuckDB cuenta filas borradas |
-| Bajas | Sin lógica de baja: ningún archivo la señala. Queda el campo `activo` y se dice en el informe |
+| Bajas (21/11/2026, cambio) | **Archivo `bajas.csv` opcional por ingesta** (`tabla,clave`). Ninguna ingesta lo trae, pero el camino existe y un test lo ejercita sobre una copia con bajas inyectadas. Baja lógica: `activo = false`, historia en `DWM_HISTORIA` (`activo` true → false), versión nueva en `DWM_VERSIONES` y huella `BAJA` en `DQM_PROCESOS`. Una baja de clave inexistente se registra en `DQM_ERRORES` y no se aplica. Un pedido dado de baja sale del DP01 y de los totales del cliente; sus líneas quedan en el hecho |
+| Modelo (21/11/2026, cambio) | `DWA_DIM_PEDIDO` queda solo con atributos descriptivos (fechas, envío, claves de negocio). El flete y los totales del pedido pasan a **`DWA_FACT_PEDIDOS`** (grano pedido), segundo hecho con las mismas dimensiones. El modelo se nombra como es: **constelación de dos hechos**, con el país como copo de nieve (cliente → país) |
+| Memoria con vigencia (21/11/2026, cambio) | Además de la historia por campo, **`DWM_VERSIONES`**: una fila por versión de cada fila de dimensión, con `ingesta_desde`, `ingesta_hasta`, `vigente_desde`, `vigente_hasta` y la fila completa en JSON (SCD tipo 2 en la Memoria; el DWA queda con el valor vigente). La macro `dwm_al(entidad, ingesta)` devuelve la dimensión como estaba al cierre de una ingesta |
+| Linaje (21/11/2026) | **`MET_LINAJE`**: para cada campo de `TXT_`, `TMP_`, `DWA_` y `DP01_`, tabla y campo de origen, transformación y script. `TXT_` ← CSV y `TMP_` ← `TXT_` se generan del catálogo (mismos nombres); `DWA_` y `DP01_` se escriben a mano junto a la vista que los carga |
+| DER de control (21/11/2026) | `figuras.py` dibuja el DER de DQM, MET y DWM leyendo las columnas de `dwa.duckdb`, así no se desactualiza |
 | Entrega | `empaquetar.py` arma `entrega-idw.zip` (base, scripts, tableros, datos e informe); no se versiona |
 | SQL no estándar usado | `read_csv`, `UNPIVOT`, `COLUMNS(*)`, macros (`nn`, `acepta`, `integra`, `dif`, `huella`), `query_table`, `TRY_CAST`, `uuidv7()`. Todo lo demás es SQL estándar |
 
@@ -119,7 +123,7 @@ Consecuencia: rechazar es la última opción. Primero se detecta, se registra en
 | D3 | Grano del hecho | **Línea de pedido** (`order_details`): una fila por pedido × producto | Grano pedido (pierde producto) |
 | D4 | Dimensiones | `DWA_DIM_CLIENTE`, `DWA_DIM_PRODUCTO` (desnormaliza categoría y proveedor), `DWA_DIM_EMPLEADO`, `DWA_DIM_TRANSPORTISTA`, `DWA_DIM_TIEMPO`, `DWA_DIM_PAIS` (de world-data, paso 10). Territorios y regiones quedan fuera del DWA | Copo de nieve con categoría y proveedor aparte |
 | D5 | Claves | Claves subrogadas en dimensiones + clave de negocio | Usar solo la clave de negocio |
-| D6 | Memoria (`DWM_`) | Historia por campo: entidad, clave, campo, valor anterior, valor nuevo, fecha y proceso. Cubre H7 y H8 | SCD tipo 2 en cada dimensión |
+| D6 | Memoria (`DWM_`) | Historia por campo: entidad, clave, campo, valor anterior, valor nuevo, fecha y proceso. Cubre H7 y H8. **Ampliada (§2, 21/11/2026):** versiones con vigencia en `DWM_VERSIONES` | SCD tipo 2 en cada dimensión |
 | D7 | Enriquecimiento | Importe de línea `unitPrice × quantity × (1 − discount)`, días de entrega y flag de entrega tardía en el hecho; PBI per cápita y otros del país; score del cliente | Menos campos |
 | D8 | Orden de prevalencia | categories, suppliers, shippers, regions → territories → employees → employee_territories → products, customers → orders → order_details | |
 | D9 | H3 y H16 (11078 a 11080) | **Cerrada (§2):** cargar con fecha NULL; Ingesta2 los modifica | |
@@ -128,7 +132,7 @@ Consecuencia: rechazar es la última opción. Primero se detecta, se registra en
 | D12 | H9 (MEREP) | **Cerrada (§2):** descartar la fila con score 0; queda 4 | |
 | D12b | H15 (códigos postales) | **Cerrada (§2):** completar con ceros a 5 dígitos en México, España y Alemania, en clientes y pedidos | |
 | D13 | Umbrales de aceptación | Tabla aceptada si: 0 duplicados de PK, 0 errores de formato en campos clave, ≥ 95 % de filas válidas e integridad referencial ≥ 99 %. Debajo: se rechaza la tabla entera | Otros valores |
-| D14 | Bajas | Ingesta2 no trae bajas explícitas. Se documenta y el diseño admite una marca de baja lógica (`activo`) | |
+| D14 | Bajas | Ingesta2 no trae bajas explícitas. **Cambiada (§2, 21/11/2026):** archivo opcional `bajas.csv` con baja lógica | |
 | D15 | Producto de datos | `DP01_VENTAS_CLIENTE_PAIS`: ventas por cliente, país y mes de 1998, con score del cliente y PBI per cápita del país (usa los campos de Ingesta2, paso 12d) | Otro caso de negocio |
 | D16 | Tableros | **Cambiada (§2):** Streamlit sobre `dwa.duckdb` | |
 
@@ -179,7 +183,9 @@ adquisición, T2 ingeniería, T3 actualización, T4 publicación.
 | T2.7 | 8c | Ninguna clave del hecho queda sin dimensión (0 huérfanos) |
 | T2.8 | 8c | Los 5 clientes de México tienen país `Mexico` y todos los códigos postales de México, España y Alemania tienen 5 dígitos en el DWA (D11, D12b) |
 | T2.9 | 8c | La carga respetó el orden de prevalencia (D8): el orden de `DQM_LOG` coincide |
-| T2.10 | 7 | Hay perfil de las 8 tablas del DWA en el DQM después de cada ingesta |
+| T2.10 | 7 | Hay perfil de las 9 tablas del DWA en el DQM después de cada ingesta |
+| T2.11 | 5 | Cada campo de `TXT_`, `TMP_`, `DWA_` y `DP01_` tiene linaje en `MET_LINAJE`, y cada origen nombrado existe en la base (o es un CSV de la ingesta) |
+| T2.12 | 6 | `DWA_DIM_PEDIDO` no tiene medidas; `DWA_FACT_PEDIDOS` tiene un pedido por fila (836 al cierre), el flete suma lo mismo que `TMP_ORDERS` y `importe_total` = suma de `importe_neto` del hecho de líneas |
 
 ### T3 · Actualización (pasos 9 a 11)
 
@@ -196,6 +202,8 @@ adquisición, T2 ingeniería, T3 actualización, T4 publicación.
 | T3.9 | 11 | 83 clientes con score (MEREP = 4), 8 con NULL (los de H9) |
 | T3.10 | 9d | Decisión por ingesta: Ingesta1 TOTAL, Ingesta2 PARCIAL; world-data 195 leídas, 194 cargadas, 1 rechazada (el país ilegible) |
 | T3.11 | 9e, rec. 19 | 24 errores `TEXTO` detectados, 23 corregidos a NULL, ningún U+FFFD en `DWA_DIM_PAIS` |
+| T3.12 | 9f | `DWM_VERSIONES`: una versión vigente por fila de dimensión; ALFKI tiene 2 versiones (la 1 cerrada en la ingesta 2 con su ciudad vieja) y `dwm_al('DWA_DIM_PRODUCTO', 1)` devuelve los precios anteriores de los productos 6, 7 y 12 |
+| T3.13 | 9c | Bajas: con los datos reales, 0 bajas y su huella en `DQM_PROCESOS`. Sobre una copia con `bajas.csv` inyectado (WHITC, pedido 11077 y un producto inexistente): 2 bajas aplicadas con historia y versión nueva, 1 rechazada en `DQM_ERRORES`, y el DP01 sin las ventas de 11077 |
 
 ### T4 · Publicación (pasos 12 y 13)
 
@@ -222,11 +230,12 @@ adquisición, T2 ingeniería, T3 actualización, T4 publicación.
 | 7 | Etapa 4: producto de datos y registro de tableros (`40`, `41`) | `[x]` |
 | 8 | Tableros Streamlit (`tablero/`), revisados en el navegador | `[x]` |
 | 9 | Informe (`informe-idw.pdf`), validado con `validar-tp` y con una auditoría independiente de la consigna | `[x]` |
-| 10 | Presentación de 10 minutos | `[ ]` |
+| 10 | Rúbrica a 9: segundo hecho de pedidos, versiones con vigencia en la Memoria, bajas, linaje y DER de DQM/MET/DWM (21/11/2026) | `[x]` |
+| 11 | Presentación de 10 minutos | `[ ]` |
 
-Última corrida (19/11/2026): `run.py` 32 ejecuciones OK, `tests.py` **41/41**, `revisar_entrega.py` 0 hallazgos.
+Última corrida (21/11/2026): `run.py` 34 ejecuciones OK, `tests.py` **45/45**, `revisar_entrega.py` 0 hallazgos, ZIP de 51 archivos.
 
 ## 7. Pendiente de verificar
 
 - La rama CANCELADA de la decisión por ingesta no se ejercita con estos datos (ninguna tabla se rechaza): no tiene test.
-- No hay DER gráfico de las capas DQM y MET; sus estructuras están en la Tabla 8 del anexo y en los scripts.
+- Una baja no se revierte si la clave vuelve en una novedad posterior: queda inactiva hasta que se defina esa regla.

@@ -190,6 +190,18 @@ INSERT INTO MET_PAISES VALUES
 CREATE TABLE MET_PAISES_CP5 (pais VARCHAR PRIMARY KEY);
 INSERT INTO MET_PAISES_CP5 VALUES ('Mexico'), ('Spain'), ('Germany');
 
+-- Linaje campo por campo: de qué tabla y campo sale cada campo de TXT_, TMP_, DWA_ y DP01_.
+-- TXT_ <- CSV y TMP_ <- TXT_ se generan del catálogo en 90_metadata.sql (mismos nombres);
+-- DWA_ y DP01_ se escriben junto al script que los carga. origen_tabla NULL = lo genera el proceso.
+CREATE TABLE MET_LINAJE (
+    tabla           VARCHAR NOT NULL,
+    campo           VARCHAR NOT NULL,
+    origen_tabla    VARCHAR,
+    origen_campo    VARCHAR,
+    transformacion  VARCHAR NOT NULL,
+    script          VARCHAR NOT NULL
+);
+
 INSERT INTO MET_DESCRIPCIONES VALUES
 ('DQM_CONTEXTO','*','DQM','Ingesta en proceso; la leen los scripts compartidos entre ingestas'),
 ('DQM_LOG','*','DQM','Una fila por ejecución de script: inicio, fin y resultado'),
@@ -205,7 +217,8 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('MET_DESCRIPCIONES','*','Metadata','Descripciones escritas al crear cada objeto'),
 ('MET_FORMATO','*','Metadata','Reglas de validación por campo de origen: tipo, nulos, PK, FK y dominio'),
 ('MET_PAISES','*','Metadata','Equivalencias de nombre de país entre fuentes'),
-('MET_PAISES_CP5','*','Metadata','Países con código postal de 5 dígitos');
+('MET_PAISES_CP5','*','Metadata','Países con código postal de 5 dígitos'),
+('MET_LINAJE','*','Metadata','Linaje de cada campo de TXT_, TMP_, DWA_ y DP01_: origen, transformación y script');
 
 -- Campos del DQM y de la Metadata. tabla '*' = descripción común a todos los campos con ese nombre.
 INSERT INTO MET_DESCRIPCIONES VALUES
@@ -273,4 +286,10 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('MET_PAISES_CP5','pais','Metadata','País con código postal de 5 dígitos'),
 ('MET_TABLEROS','tablero','Metadata','Nombre del tablero'),
 ('MET_TABLEROS','archivo','Metadata','Archivo Streamlit del tablero'),
-('MET_TABLEROS','fuentes','Metadata','Tablas que lee el tablero');
+('MET_TABLEROS','fuentes','Metadata','Tablas que lee el tablero'),
+('MET_LINAJE','tabla','Metadata','Tabla destino'),
+('MET_LINAJE','campo','Metadata','Campo destino'),
+('MET_LINAJE','origen_tabla','Metadata','Tabla o archivo CSV de origen; NULL si el campo lo genera el proceso'),
+('MET_LINAJE','origen_campo','Metadata','Campo de origen; NULL si el valor no sale de un campo puntual'),
+('MET_LINAJE','transformacion','Metadata','Regla que lleva del origen al destino'),
+('MET_LINAJE','script','Metadata','Script que escribe el campo');

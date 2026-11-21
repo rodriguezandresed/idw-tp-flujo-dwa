@@ -1,5 +1,5 @@
 -- Etapa: 2 · Ingeniería (pasos 5, 6, 7) y 3 · Actualización (paso 9j)
--- Descripción: Actualiza MET_ENTIDADES y MET_ATRIBUTOS con todas las tablas, vistas y campos de la base, sus capas y descripciones; marca lo nuevo o cambiado en la ingesta en curso.
+-- Descripción: Actualiza MET_ENTIDADES y MET_ATRIBUTOS con todas las tablas, vistas y campos de la base, sus capas y descripciones; marca lo nuevo o cambiado en la ingesta en curso; completa el linaje que sale del catálogo (TXT_, TMP_ y campos de control del DWA).
 
 CREATE OR REPLACE TEMP VIEW objetos AS
 SELECT table_name AS tabla, 'TABLA' AS tipo, estimated_size AS filas_estimadas FROM duckdb_tables() WHERE NOT temporary
@@ -60,6 +60,41 @@ SET descripcion = 'Campo ' || f.campo || ' de ' || f.tabla || '.csv; tipo ' || f
 FROM MET_FORMATO f
 WHERE a.descripcion IS NULL AND (a.tabla LIKE 'TXT\_%' ESCAPE '\' OR a.tabla LIKE 'TMP\_%' ESCAPE '\')
   AND lower(substr(a.tabla, 5)) = f.tabla AND lower(a.campo) = lower(f.campo);
+
+-- Linaje generado del catálogo (paso 5): TXT_ <- CSV, TMP_ <- TXT_ (mismos nombres) y los
+-- campos de control del DWA. Lo escrito a mano junto a cada carga no se pisa.
+INSERT INTO MET_LINAJE
+SELECT c.table_name, c.column_name, o.archivos, CASE WHEN c.column_name <> 'fila' THEN c.column_name END,
+       CASE WHEN c.column_name = 'fila' THEN 'número de línea del CSV (row_number al leer)' ELSE 'texto tal como viene' END,
+       o.script
+FROM duckdb_columns() c
+JOIN (SELECT destino, string_agg(DISTINCT origen, ' / ' ORDER BY origen) AS archivos, min(script) AS script
+      FROM DQM_PROCESOS WHERE destino LIKE 'TXT\_%' ESCAPE '\' AND accion = 'CARGA' GROUP BY destino) o
+  ON o.destino = c.table_name
+WHERE NOT EXISTS (SELECT 1 FROM MET_LINAJE l WHERE l.tabla = c.table_name AND l.campo = c.column_name);
+
+INSERT INTO MET_LINAJE
+SELECT c.table_name, c.column_name, 'TXT_' || substr(c.table_name, 5), c.column_name,
+       CASE WHEN f.tipo IS NULL THEN 'directo'
+            ELSE 'nn() (''NULL'' y vacío → NULL) y CAST a ' || f.tipo END, p.script
+FROM duckdb_columns() c
+JOIN (SELECT destino, min(script) AS script FROM DQM_PROCESOS
+      WHERE destino LIKE 'TMP\_%' ESCAPE '\' GROUP BY destino) p ON p.destino = c.table_name
+LEFT JOIN MET_FORMATO f ON f.tabla = lower(substr(c.table_name, 5)) AND lower(f.campo) = lower(c.column_name)
+WHERE NOT EXISTS (SELECT 1 FROM MET_LINAJE l WHERE l.tabla = c.table_name AND l.campo = c.column_name);
+
+INSERT INTO MET_LINAJE
+SELECT c.table_name, c.column_name, NULL, NULL,
+       CASE c.column_name WHEN 'ingesta_alta' THEN 'ingesta en curso al dar de alta (DQM_CONTEXTO)'
+                          WHEN 'ingesta_modif' THEN 'ingesta en curso al modificar o dar de baja (DQM_CONTEXTO)'
+                          WHEN 'activo' THEN 'true al alta; false con una baja de TXT_BAJAS'
+                          ELSE 'uuidv7() al dar de alta' END,
+       '22_cargar_dwa.sql'
+FROM duckdb_columns() c
+WHERE c.table_name LIKE 'DWA\_%' ESCAPE '\'
+  AND (c.column_name IN ('ingesta_alta', 'ingesta_modif', 'activo')
+       OR (c.table_name LIKE 'DWA\_DIM\_%' ESCAPE '\' AND c.column_index = 1 AND c.column_name LIKE '%\_sk' ESCAPE '\'))
+  AND NOT EXISTS (SELECT 1 FROM MET_LINAJE l WHERE l.tabla = c.table_name AND l.campo = c.column_name);
 
 DROP VIEW objetos;
 DROP VIEW capa_por_prefijo;
