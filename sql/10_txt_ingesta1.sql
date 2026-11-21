@@ -27,7 +27,7 @@ CREATE TABLE TXT_SUPPLIERS (fila INTEGER, supplierID VARCHAR, companyName VARCHA
     homePage VARCHAR);
 CREATE TABLE TXT_TERRITORIES (fila INTEGER, territoryid VARCHAR, territorydescription VARCHAR, regionid VARCHAR);
 
--- Paso 3c. Bajar los CSV. Separador por archivo (LEDGER H1): customers y orders usan ';'.
+-- Paso 3c. Bajar los CSV. Separador por archivo: customers y orders usan ';'.
 INSERT INTO TXT_CATEGORIES SELECT row_number() OVER (), * FROM read_csv('Datos-20261119/ingesta1/ingesta1/categories.csv', all_varchar = true, header = true, delim = ',');
 INSERT INTO TXT_CUSTOMERS SELECT row_number() OVER (), * FROM read_csv('Datos-20261119/ingesta1/ingesta1/customers.csv', all_varchar = true, header = true, delim = ';');
 INSERT INTO TXT_EMPLOYEES SELECT row_number() OVER (), * FROM read_csv('Datos-20261119/ingesta1/ingesta1/employees.csv', all_varchar = true, header = true, delim = ',');
@@ -73,7 +73,7 @@ UNION ALL SELECT 'suppliers', * FROM (UNPIVOT (SELECT fila, coalesce(COLUMNS(* E
 UNION ALL SELECT 'territories', * FROM (UNPIVOT (SELECT fila, coalesce(COLUMNS(* EXCLUDE (fila)), '') FROM TXT_TERRITORIES) ON COLUMNS(* EXCLUDE (fila)) INTO NAME campo VALUE valor);
 
 -- Vista larga con la regla de formato de cada campo y el valor ya interpretado:
---   valor_limpio: NULL si el origen dice 'NULL' o viene vacío (LEDGER H2)
+--   valor_limpio: NULL si el origen dice 'NULL' o viene vacío
 --   numero:       valor numérico para los campos numéricos (NUMERO_FMT quita $ , % y espacios)
 CREATE VIEW V_TXT_TIPADO AS
 SELECT l.tabla, l.fila, l.campo, l.valor, f.tipo, f.nulo_permitido, f.es_pk, f.ref_tabla, f.ref_campo,

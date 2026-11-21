@@ -9,7 +9,7 @@ INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, 
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'despues', tabla, campo, tipo_control, regla, evaluadas, errores, pct_error
 FROM V_CONTROLES;
 
--- Indicadores y umbrales de ingesta (LEDGER D13):
+-- Indicadores y umbrales de ingesta:
 --   pct_filas_con_error   <= 5   % de filas con al menos un error vigente
 --   pk_duplicadas          = 0   filas con clave primaria repetida
 --   errores_en_clave       = 0   errores de formato o nulo en campos de la clave primaria

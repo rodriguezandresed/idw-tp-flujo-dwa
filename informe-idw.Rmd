@@ -127,7 +127,7 @@ Los archivos tampoco comparten formato: `customers.csv` y `orders.csv` usan punt
 
 ## Validación
 
-Cada tabla se copió primero a una `TXT_` con todos los campos en texto. Sobre esa copia se corren cinco controles genéricos, definidos campo por campo en `MET_FORMATO`: formato (que el valor se pueda convertir al tipo de la `TMP_`), nulo en campo obligatorio, dominio (país estándar, código postal de cinco dígitos en México, España y Alemania, descuento entre 0 y 1, cantidad positiva), clave primaria única e integridad referencial. El resultado de cada control por campo queda en `DQM_CONTROLES` y cada valor que falla, en `DQM_ERRORES`.
+Cada tabla se copió primero a una `TXT_` con todos los campos en texto. Sobre esa copia se corren seis controles genéricos, definidos campo por campo en `MET_FORMATO`: formato (que el valor se pueda convertir al tipo de la `TMP_`), nulo en campo obligatorio, dominio (país estándar, código postal de cinco dígitos en México, España y Alemania, descuento entre 0 y 1, cantidad positiva), texto sin caracteres corruptos, clave primaria única e integridad referencial. El resultado de cada control por campo queda en `DQM_CONTROLES` y cada valor que falla, en `DQM_ERRORES`.
 
 ```{r errores-i1}
 e1 <- q("select tabla || '.' || campo as Campo, tipo_control as Control, regla as Regla, count(*) as Errores
@@ -163,7 +163,7 @@ Las `TMP_` tienen los tipos y la clave primaria del DER. Una tabla pasa de `TXT_
 
 # Metadata
 
-La Metadata vive en siete tablas `MET_`. `MET_FORMATO` define la regla de validación de cada campo de origen (tipo, nulo permitido, clave primaria, referencia y dominio) y es lo que hace genéricos a los controles. `MET_PAISES` traduce los nombres de país entre fuentes. `MET_ENTIDADES` y `MET_ATRIBUTOS` describen cada tabla, vista y campo de la base con su capa; las completa `90_metadata.sql` a partir del catálogo de DuckDB y de las descripciones que cada script registra al crear sus objetos. Hoy describen `r v("select count(*) from MET_ENTIDADES")` objetos y los `r v("select count(*) from MET_ATRIBUTOS")` campos (los de las vistas remiten a la descripción de su vista), y marcan en qué ingesta se agregó o cambió cada uno. `MET_SCRIPTS` es el inventario de scripts y `MET_TABLEROS`, el de tableros.
+La Metadata vive en `r v("select count(*) from duckdb_tables() where starts_with(table_name, 'MET_')")` tablas `MET_`. `MET_FORMATO` define la regla de validación de cada campo de origen (tipo, nulo permitido, clave primaria, referencia y dominio) y es lo que hace genéricos a los controles. `MET_PAISES` traduce los nombres de país entre fuentes. `MET_ENTIDADES` y `MET_ATRIBUTOS` describen cada tabla, vista y campo de la base con su capa; las completa `90_metadata.sql` a partir del catálogo de DuckDB y de las descripciones que cada script registra al crear sus objetos. Hoy describen `r v("select count(*) from MET_ENTIDADES")` objetos y los `r v("select count(*) from MET_ATRIBUTOS")` campos (los de las vistas remiten a la descripción de su vista), y marcan en qué ingesta se agregó o cambió cada uno. `MET_SCRIPTS` es el inventario de scripts y `MET_TABLEROS`, el de tableros.
 
 # Modelo dimensional
 
@@ -248,6 +248,8 @@ tabla(d2, paste0("Decisiones de la Ingesta2 (ingesta completa: ",
                  v("select any_value(decision) from DQM_DECISIONES where ingesta = 2 and etapa = 'INGESTA_GLOBAL'"), ")"),
       c("4cm", "1.8cm", "1.8cm", "2cm", "2.6cm"), c("l", "r", "r", "r", "l"))
 ```
+
+*Nota.* Leídas son las filas de la `TXT_` después de corregir. `customers_score.csv` trae `r v("select filas_escritas from DQM_PROCESOS where ingesta = 2 and destino = 'TXT_CUSTOMERS_SCORE'")` filas: la fila duplicada de MEREP con score 0 se eliminó en la corrección (`DQM_CORRECCIONES`), antes de este paso.
 
 ```{r memoria}
 m <- q("select entidad as Entidad, string_agg(distinct clave, ', ' order by clave) as Claves,

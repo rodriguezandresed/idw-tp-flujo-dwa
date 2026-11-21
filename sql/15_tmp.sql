@@ -1,7 +1,7 @@
 -- Etapa: 1 · Adquisición (pasos 3b y 3g)
 -- Descripción: Crea las tablas TMP_ con los tipos del DER y clave primaria, y pasa a ellas las TXT_ aceptadas por los controles de ingesta, sin las filas que conservan un error (procesamiento parcial).
 
--- nn(x): el texto 'NULL' o vacío del origen pasa a NULL (LEDGER H2).
+-- nn(x): el texto 'NULL' o vacío del origen pasa a NULL.
 CREATE OR REPLACE MACRO nn(x) AS CASE WHEN x IS NULL OR trim(x) IN ('', 'NULL') THEN NULL ELSE trim(x) END;
 -- acepta(t): la tabla t pasó los controles de ingesta de la ingesta en curso.
 CREATE OR REPLACE MACRO acepta(t) AS EXISTS (

@@ -1,5 +1,5 @@
 -- Etapa: 3 · Actualización (paso 11)
--- Descripción: Agrega el score a DWA_DIM_CLIENTE desde TMP_CUSTOMERS_SCORE; los clientes sin score quedan NULL (faltante real, LEDGER H9).
+-- Descripción: Agrega el score a DWA_DIM_CLIENTE desde TMP_CUSTOMERS_SCORE; los clientes sin score quedan NULL (faltante real).
 
 ALTER TABLE DWA_DIM_CLIENTE ADD COLUMN IF NOT EXISTS score INTEGER;
 

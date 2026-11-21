@@ -1,9 +1,9 @@
-"""Tests de aceptación del TP (LEDGER §5).
+"""Tests de aceptación del TP, uno por cláusula de la consigna.
 
 Se corren sobre dwa.duckdb después de `python run.py`:
     python tests.py
 Cada test sale de una cláusula de la consigna. Los valores esperados son los
-hallazgos verificados del LEDGER §3. Sale con código 1 si alguno falla.
+hallazgos verificados en los CSV. Sale con código 1 si alguno falla.
 """
 import os
 import sys
@@ -130,7 +130,7 @@ def _():
         assert got == n, (t, got, n)
 
 
-@test("T1.4", "La validación detecta exactamente los errores de H3, H6 y H15")
+@test("T1.4", "La validación detecta exactamente las fechas centinela, los MX y los códigos postales")
 def _():
     got = set(q("""select tabla, campo, tipo_control, count(*) from DQM_ERRORES
                    where ingesta = 1 and momento = 'antes' group by all"""))
@@ -157,7 +157,7 @@ def _():
     assert len(r) == 11 and all(e == 0 for _, e in r), r
 
 
-@test("T1.6", "Perfilado registra los nulos estructurales (H14) y outliers")
+@test("T1.6", "Perfilado registra los nulos estructurales y outliers")
 def _():
     esperado = {("customers", "region"): 60, ("suppliers", "region"): 20,
                 ("orders", "shipRegion"): 509, ("employees", "reportsTo"): 1}
@@ -336,7 +336,7 @@ def _():
                 where cliente_id = 'ANATR'""") == [("Amenabar 3877", "Monterrey", "05021", "Mexico")]
 
 
-@test("T3.5", "Memoria: una fila por campo modificado (H7, H8)")
+@test("T3.5", "Memoria: una fila por campo modificado (clientes, precios, pedidos)")
 def _():
     cli = set(q("""select clave, campo from DWM_HISTORIA
                    where ingesta = 2 and entidad = 'DWA_DIM_CLIENTE'"""))

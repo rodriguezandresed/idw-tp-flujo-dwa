@@ -8,7 +8,7 @@ DELETE FROM TXT_CATEGORIES; DELETE FROM TXT_CUSTOMERS; DELETE FROM TXT_EMPLOYEES
 DELETE FROM TXT_ORDER_DETAILS; DELETE FROM TXT_ORDERS; DELETE FROM TXT_PRODUCTS; DELETE FROM TXT_REGIONS;
 DELETE FROM TXT_SHIPPERS; DELETE FROM TXT_SUPPLIERS; DELETE FROM TXT_TERRITORIES;
 
--- Novedades: mismas columnas que Ingesta1; todas con separador ',' (LEDGER H1).
+-- Novedades: mismas columnas que Ingesta1; todas con separador ','.
 INSERT INTO TXT_CUSTOMERS SELECT row_number() OVER (), * FROM read_csv('Datos-20261119/ingesta2/ingesta2/customers - novedades.csv', all_varchar = true, header = true, delim = ',');
 INSERT INTO TXT_ORDERS SELECT row_number() OVER (), * FROM read_csv('Datos-20261119/ingesta2/ingesta2/orders - novedades.csv', all_varchar = true, header = true, delim = ',');
 INSERT INTO TXT_ORDER_DETAILS SELECT row_number() OVER (), * FROM read_csv('Datos-20261119/ingesta2/ingesta2/order_details - novedades.csv', all_varchar = true, header = true, delim = ',');
@@ -19,7 +19,7 @@ CREATE TABLE TXT_CUSTOMERS_SCORE (fila INTEGER, customerID VARCHAR, score VARCHA
 INSERT INTO TXT_CUSTOMERS_SCORE SELECT row_number() OVER (), * FROM read_csv('Datos-20261119/ingesta2/ingesta2/customers_score.csv', all_varchar = true, header = true, delim = ';');
 
 -- Paso 10. Datos de países. El encabezado original trae espacios, símbolos y un salto de
--- línea embebido (LEDGER H10): se renombran los campos; la equivalencia queda en MET_ATRIBUTOS.
+-- línea embebido: se renombran los campos; la equivalencia queda en MET_ATRIBUTOS.
 CREATE TABLE TXT_WORLD_DATA (fila INTEGER, pais VARCHAR, densidad VARCHAR, abreviatura VARCHAR, tierra_agricola_pct VARCHAR,
     superficie_km2 VARCHAR, fuerzas_armadas VARCHAR, tasa_natalidad VARCHAR, codigo_telefonico VARCHAR, capital VARCHAR,
     emisiones_co2 VARCHAR, ipc VARCHAR, ipc_variacion_pct VARCHAR, moneda VARCHAR, tasa_fertilidad VARCHAR,

@@ -63,14 +63,14 @@ FROM (
              - (SELECT coalesce(sum(quantity), 0) FROM TMP_ORDER_DETAILS))
 );
 
--- Pedidos sin líneas: se informan (en la Ingesta1 son 11078 a 11080, LEDGER H3), no bloquean.
+-- Pedidos sin líneas: se informan (en la Ingesta1 son 11078 a 11080), no bloquean.
 INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'despues', 'orders', 'orderID', 'COMPARACION', 'pedidos sin líneas (informativo)',
        count(*), count(*) FILTER (WHERE orderID NOT IN (SELECT orderID FROM TMP_ORDER_DETAILS)),
        round(100.0 * count(*) FILTER (WHERE orderID NOT IN (SELECT orderID FROM TMP_ORDER_DETAILS)) / count(*), 2)
 FROM TMP_ORDERS HAVING count(*) > 0;
 
--- Decisión de integración por tabla con datos (LEDGER D13):
+-- Decisión de integración por tabla con datos:
 --   pct_ri_ok              >= 99  % de referencias que existen
 --   pct_filas_rechazadas   <= 5   % de filas que no pasaron a TMP_ por error residual
 --   filas_sin_explicar      = 0   filas perdidas entre TXT_ y TMP_ que no son rechazos registrados

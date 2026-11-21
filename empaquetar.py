@@ -21,6 +21,20 @@ faltan = [f for f in ARCHIVOS + CARPETAS + EXTRA if not os.path.exists(f)]
 if faltan:
     sys.exit(f"Faltan: {faltan}. Correr primero python run.py y knitear el informe.")
 
+# Orden obligatorio: fuentes → base → informe. Si algo es más nuevo que lo que depende de
+# él, la entrega saldría desactualizada (ya pasó: un ZIP con un PDF anterior al último knit).
+import glob  # noqa: E402
+
+mtime = os.path.getmtime
+fuentes = glob.glob("sql/*.sql") + ["run.py"]
+informe = ["informe-idw.Rmd", "tests.py"] + glob.glob("tablero/*.py") + glob.glob("fig_*")
+viejos = [f for f in fuentes if mtime(f) > mtime("dwa.duckdb")]
+if viejos:
+    sys.exit(f"La base es anterior a {viejos}: correr python run.py.")
+viejos = [f for f in fuentes + informe + ["dwa.duckdb"] if mtime(f) > mtime("informe-idw.pdf")]
+if viejos:
+    sys.exit(f"El PDF es anterior a {viejos}: knitear informe-idw.Rmd.")
+
 with zipfile.ZipFile(SALIDA, "w", zipfile.ZIP_DEFLATED) as z:
     for f in ARCHIVOS + EXTRA:
         z.write(f)

@@ -16,7 +16,7 @@ ALTER TABLE DWA_DIM_PAIS ADD COLUMN IF NOT EXISTS latitud DOUBLE;
 ALTER TABLE DWA_DIM_PAIS ADD COLUMN IF NOT EXISTS longitud DOUBLE;
 
 -- Nombre en world-data según MET_PAISES (UK → United Kingdom, USA → United States,
--- Ireland → Republic of Ireland; LEDGER H11).
+-- Ireland → Republic of Ireland).
 UPDATE DWA_DIM_PAIS p
 SET nombre_world = m.pais_world
 FROM (SELECT DISTINCT pais_estandar, pais_world FROM MET_PAISES) m

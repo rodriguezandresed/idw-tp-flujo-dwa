@@ -1,11 +1,11 @@
 -- Etapa: 2 · Ingeniería (pasos 6 y 7)
 -- Descripción: Crea el modelo dimensional del DWA (estrella de ventas por línea de pedido), la capa de Memoria y las vistas de claves del DWA; documenta todo en Metadata.
 
--- Grano del hecho: una línea de pedido (pedido × producto). LEDGER D3.
+-- Grano del hecho: una línea de pedido (pedido × producto).
 -- Claves subrogadas (_sk) UUID v7 en las dimensiones (ordenables por momento de alta);
--- la clave de negocio (_id) se conserva. DWA_DIM_TIEMPO usa clave inteligente AAAAMMDD. D5.
+-- la clave de negocio (_id) se conserva. DWA_DIM_TIEMPO usa clave inteligente AAAAMMDD.
 -- ingesta_alta / ingesta_modif: en qué ingesta entró o cambió por última vez la fila.
--- activo: baja lógica (Ingesta2 no trae bajas, D14).
+-- activo: baja lógica (Ingesta2 no trae bajas).
 
 CREATE TABLE DWA_DIM_TIEMPO (
     fecha_sk          INTEGER PRIMARY KEY,   -- AAAAMMDD; 0 = fecha desconocida
@@ -95,7 +95,7 @@ CREATE TABLE DWA_DIM_CLIENTE (
 );
 
 -- Cabecera del pedido como dimensión: guarda los pedidos aunque todavía no tengan
--- líneas (11078 a 11080 en la Ingesta1, LEDGER D9) y el flete, que es por pedido.
+-- líneas (11078 a 11080 en la Ingesta1) y el flete, que es por pedido.
 CREATE TABLE DWA_DIM_PEDIDO (
     pedido_sk            UUID DEFAULT uuidv7() PRIMARY KEY,
     pedido_id            INTEGER NOT NULL UNIQUE,
@@ -144,7 +144,7 @@ CREATE TABLE DWA_FACT_VENTAS (
     PRIMARY KEY (pedido_sk, producto_sk)
 );
 
--- Capa de Memoria: historia de cada campo modificado (D6).
+-- Capa de Memoria: historia de cada campo modificado.
 CREATE TABLE DWM_HISTORIA (
     historia_id     UUID DEFAULT uuidv7() PRIMARY KEY,
     entidad         VARCHAR NOT NULL,

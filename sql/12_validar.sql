@@ -39,7 +39,7 @@ WHERE cp.dominio = 'CP5' AND cp.valor_limpio IS NOT NULL
   AND NOT regexp_full_match(cp.valor_limpio, '[0-9]{5}')
 UNION ALL
 -- Texto con caracteres corruptos: el carácter de reemplazo U+FFFD indica que el origen
--- perdió el carácter original al cambiar de codificación (world-data-2023, LEDGER H18)
+-- perdió el carácter original al cambiar de codificación (world-data-2023)
 SELECT tabla, fila, campo, valor, 'TEXTO', 'sin caracteres corruptos'
 FROM V_TXT_TIPADO
 WHERE tipo = 'VARCHAR' AND valor_limpio LIKE '%' || chr(65533) || '%'
