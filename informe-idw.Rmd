@@ -1,5 +1,6 @@
 ---
 title: "Flujo de datos en un DWA"
+author: "Catalano, Ulises · Maceo, Marcos · Rodríguez, Andrés"
 subtitle: "Introducción a Data Warehousing · Maestría en Explotación de Datos y Gestión del Conocimiento · Universidad Austral · Cohorte 2026 CABA"
 date: "`r paste0(format(Sys.Date(),'%d'), ' de ', c('enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre')[as.integer(format(Sys.Date(),'%m'))], ' de ', format(Sys.Date(),'%Y'))`"
 lang: es
@@ -42,17 +43,6 @@ header-includes:
   - \usepackage{fvextra}
   - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\},fontsize=\scriptsize}
 ---
-
-\thispagestyle{empty}
-
-\begin{center}
-{\Large \textbf{Integrantes del grupo}}\\[2em]
-Catalano, Ulises\\[0.5em]
-Maceo, Marcos\\[0.5em]
-Rodríguez, Andrés
-\end{center}
-
-\newpage
 
 ```{r setup, include=FALSE}
 library(knitr)
@@ -182,7 +172,7 @@ Las dimensiones usan claves subrogadas UUID v7, que se generan sin coordinación
 
 No se pasaron al DWA los territorios y regiones de venta (no se usan para analizar ventas en esta consigna), las fotos y notas de empleados, ni teléfonos, fax y página web de clientes y proveedores, salvo el teléfono de cliente y transportista. Categoría y proveedor se desnormalizaron en la dimensión producto.
 
-La capa de **Memoria** tiene dos tablas. `DWM_HISTORIA` guarda una fila por cada campo que una novedad modifica, con valor anterior, valor nuevo e ingesta; los campos que se completan por primera vez (el score, los datos de país) no tienen valor anterior y quedan solo en las versiones. `DWM_VERSIONES` guarda cada versión de cada fila de dimensión y de cada pedido con su vigencia: ingesta y momento desde y hasta, y la fila completa en JSON (una dimensión lentamente cambiante de tipo 2, llevada a la Memoria). La dimensión del DWA conserva el valor vigente, así los hechos no cambian de clave; la versión de cualquier fila en cualquier ingesta se consulta en la Memoria con la macro `dwm_al(entidad, ingesta)`. La capa de **Enriquecimiento** son los campos derivados, que `23_enriquecer.sql` recalcula después de cada carga:
+La capa de **Memoria** tiene dos tablas. `DWM_HISTORIA` guarda una fila por cada campo que una novedad modifica, con valor anterior, valor nuevo e ingesta, también cuando el valor anterior era nulo (la fecha de 11078 pasó de desconocida a 1998-01-01). Las columnas que se agregaron a una dimensión después de la carga inicial (el score del cliente y los datos de world-data del país) no tienen valor anterior que historiar: quedan en las versiones. `DWM_VERSIONES` guarda cada versión de cada fila de dimensión y de cada pedido con su vigencia: ingesta y momento desde y hasta, y la fila completa en JSON (una dimensión lentamente cambiante de tipo 2, llevada a la Memoria). La dimensión del DWA conserva el valor vigente, así los hechos no cambian de clave; la versión de cualquier fila en cualquier ingesta se consulta en la Memoria con la macro `dwm_al(entidad, ingesta)`. La capa de **Enriquecimiento** son los campos derivados, que `23_enriquecer.sql` recalcula después de cada carga:
 
 - en el hecho de ventas: importe bruto, importe neto de descuento, flete del pedido prorrateado por importe, días entre pedido y envío y entrega tardía;
 - en el hecho de pedidos: cantidad de líneas, unidades, importe bruto y total, días de entrega y entrega tardía;
@@ -286,7 +276,7 @@ Para vincular los países (paso 10), `MET_PAISES` traduce el nombre del DWA al d
 
 # Tableros
 
-Los dos tableros están hechos en Streamlit y leen `dwa.duckdb` directamente, en modo de solo lectura. Se ejecutan con `streamlit run tablero/app.py` y están registrados en `MET_TABLEROS`, con su publicación en `DQM_PROCESOS`.
+Los dos tableros están hechos en Streamlit y leen `dwa.duckdb` directamente, en modo de solo lectura. Se publican como parte de la entrega: con la base y la carpeta `tablero/` cualquiera los abre con `streamlit run tablero/app.py`, sin servidor ni licencia, y se ejecutan en vivo en la presentación. Están registrados en `MET_TABLEROS`, con su publicación en `DQM_PROCESOS`.
 
 - **Ventas por cliente y país** explota el DP01: filtros por mes, país y score; total de ventas, pedidos, clientes y porcentaje de pedidos tardíos; ventas por mes, por país y por score; ventas por habitante contra PBI per cápita; mapa de ventas y tabla de clientes.
 - **Calidad de datos** permite recorrer el DQM de cada ingesta: decisión de la ingesta, errores detectados, correcciones, filas rechazadas y tablas aceptadas; decisiones con sus indicadores; errores con el detalle por fila; correcciones por regla; controles; perfilado de origen y del DWA; ejecuciones y huella de procesos; y la Memoria.
@@ -305,7 +295,7 @@ knitr::include_graphics("fig_tablero_calidad.jpg")
 - Los pedidos 11078 a 11080 aparecen en las dos ingestas con datos distintos: en la primera son copias sin fecha de otros pedidos y en la segunda, pedidos reales. Se decidió cargarlos igual y dejar que la Ingesta2 los actualice, con la historia en la Memoria; la alternativa era descartarlos como duplicados.
 - `world-data-2023.csv` llegó con caracteres corruptos en nombres de capitales, ciudades y un país. No hay forma de recuperarlos desde los datos: se anularon y la fila del país ilegible se rechazó.
 - El código postal perdió el cero inicial en el origen. La corrección está confirmada por la fuente solo para ANATR; en los otros siete clientes se infiere de la regla de cinco dígitos del país.
-- La consigna pide SQL estándar. Todas las transformaciones son SQL, pero se usaron funciones propias de DuckDB donde el estándar no alcanza: lectura de CSV (`read_csv`), `UNPIVOT` para validar todos los campos con una sola consulta, macros, `TRY_CAST`, el tipo `JSON` de las versiones de la Memoria y la generación de UUID.
+- La consigna pide SQL estándar. Todas las transformaciones son SQL, pero se usaron funciones propias de DuckDB donde el estándar no alcanza: lectura de CSV (`read_csv`), `UNPIVOT` para validar todos los campos con una sola consulta, macros, `TRY_CAST`, el tipo `JSON` de las versiones de la Memoria y la generación de UUID. El orquestador `run.py` es Python, pero no transforma datos: ejecuta los scripts en orden y escribe `DQM_LOG` y `MET_SCRIPTS`.
 
 \newpage
 
@@ -376,7 +366,7 @@ knitr::kable(est, booktabs = TRUE, caption = "Tablas de la base por capa", lines
 
 ```{r scripts, results="asis"}
 archivos <- c(sort(list.files("sql", pattern = "\\.sql$", full.names = TRUE)), "run.py", "tests.py",
-              "tablero/app.py", "tablero/db.py", "tablero/ventas.py", "tablero/calidad.py")
+              "tablero/app.py", "tablero/db.py", "tablero/ventas.py", "tablero/calidad.py", "figuras.py")
 for (f in archivos) {
   cat("\n\n### `", sub("^sql/", "", f), "`\n\n", sep = "")
   lang <- if (grepl("\\.py$", f)) "python" else "sql"

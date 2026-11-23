@@ -3,7 +3,7 @@
 Umbrales de este TP:
   - La consigna no fija límite de hojas: no se mide.
   - No hay sección de referencias ni citas: la pasada 6 no aplica.
-  - Código que debe estar en el PDF: sql/*.sql, run.py, tests.py y tablero/*.py (anexo Scripts).
+  - Código que debe estar en el PDF: sql/*.sql, run.py, tests.py, tablero/*.py y figuras.py (anexo Scripts).
 Excepciones declaradas: ninguna.
 """
 import glob
@@ -46,7 +46,7 @@ print(f"Páginas: {len(doc)}")
 
 # ---- Pasada 8: código dentro del PDF y que compile
 pdf_norm = norm(texto)
-for f in sorted(glob.glob("sql/*.sql")) + ["run.py", "tests.py"] + sorted(glob.glob("tablero/*.py")):
+for f in sorted(glob.glob("sql/*.sql")) + ["run.py", "tests.py", "figuras.py"] + sorted(glob.glob("tablero/*.py")):
     lineas = [l for l in open(f, encoding="utf-8").read().splitlines() if l.strip()]
     faltan = [l for l in lineas if norm(l) not in pdf_norm]
     pct = 100 * (len(lineas) - len(faltan)) / len(lineas)

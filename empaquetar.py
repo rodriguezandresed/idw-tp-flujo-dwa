@@ -13,7 +13,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 os.chdir(AQUI)
 SALIDA = "entrega-idw.zip"
 
-ARCHIVOS = ["dwa.duckdb", "run.py", "tests.py", "requirements.txt", "informe-idw.pdf"]
+ARCHIVOS = ["dwa.duckdb", "run.py", "tests.py", "figuras.py", "requirements.txt", "informe-idw.pdf", "informe-idw.Rmd"]
 CARPETAS = ["sql", "tablero", "Datos-20261119/ingesta1/ingesta1", "Datos-20261119/ingesta2/ingesta2"]
 EXTRA = ["Datos-20261119/northwind-er-diagram.png"]
 
