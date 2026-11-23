@@ -26,9 +26,10 @@ FIGURAS = {
     "fig_flujo.png": dict(dpi=200, mostrado_cm=16.0, pts={"cuerpo de caja": 10.5, "DQM": 11, "MET": 10.5}),
     "fig_estrella.png": dict(dpi=200, mostrado_cm=16.0 * 0.92, pts={"cuerpo dimensión": 11, "nota al pie": 11.5,
                                                                     "cuerpo hecho": 11}),
-    "fig_der_dqm.png": dict(dpi=200, mostrado_cm=16.0 * 0.88, pts={"campos y rótulos": 10.5}),
-    "fig_der_met.png": dict(dpi=200, mostrado_cm=16.0 * 0.88, pts={"campos y rótulos": 10.5}),
-    "fig_der_dwm.png": dict(dpi=200, mostrado_cm=16.0 * 0.88, pts={"campos y rótulos": 10.5}),
+    "fig_der_dwa.png": dict(dpi=200, mostrado_cm=16.0 * 0.90, pts={"campos y rótulos": 10.5}),
+    "fig_der_dqm.png": dict(dpi=200, mostrado_cm=16.0 * 0.90, pts={"campos y rótulos": 10.5}),
+    "fig_der_met.png": dict(dpi=200, mostrado_cm=16.0 * 0.90, pts={"campos y rótulos": 10.5}),
+    "fig_der_dwm.png": dict(dpi=200, mostrado_cm=16.0 * 0.90, pts={"campos y rótulos": 10.5}),
 }
 
 doc = fitz.open(PDF)

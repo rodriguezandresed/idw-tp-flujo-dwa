@@ -68,22 +68,23 @@ def estrella():
     ax.set_ylim(0, 11.4)
     ax.axis("off")
     hechos = {
-        "V": (0.3, 3.6, 6.4, 3.9, "DWA_FACT_VENTAS",
-              "grano: línea de pedido\n\npedido_sk · producto_sk · cliente_sk\nempleado_sk · transportista_sk\n"
-              "pais_envio_sk · fecha_pedido_sk · fecha_envio_sk\n\nprecio_unitario · cantidad · descuento\n"
+        "V": (0.3, 3.3, 6.4, 4.7, "DWA_FACT_VENTAS",
+              "grano: línea de pedido\n\npedido_id (degenerada) · producto_sk\ncliente_sk · empleado_sk\n"
+              "transportista_sk · destino_sk · pais_envio_sk\nfecha_pedido_sk · fecha_envio_sk\n\n"
+              "precio_unitario · cantidad · descuento\n"
               "importe_bruto* · importe_neto* · flete_asignado*\ndias_entrega* · entrega_tardia*"),
-        "P": (7.3, 3.6, 6.4, 3.9, "DWA_FACT_PEDIDOS",
-              "grano: pedido\n\npedido_sk · cliente_sk · empleado_sk\ntransportista_sk · pais_envio_sk\n"
-              "fecha_pedido_sk · fecha_requerida_sk · fecha_envio_sk\n\nflete\n"
+        "P": (7.3, 3.3, 6.4, 4.7, "DWA_FACT_PEDIDOS",
+              "grano: pedido\n\npedido_id (degenerada) · cliente_sk\nempleado_sk · transportista_sk · destino_sk\n"
+              "pais_envio_sk · fecha_pedido_sk\nfecha_requerida_sk · fecha_envio_sk\n\nflete · activo\n"
               "cantidad_lineas* · unidades* · importe_bruto*\nimporte_total* · dias_entrega* · entrega_tardia*"),
     }
     for x, y, w, h, t, c in hechos.values():
         caja(ax, x, y, w, h, t, c, AZUL, 12.5)
     dims = {
         "tiempo": (0.2, 9.4, "DWA_DIM_TIEMPO", "fecha_sk (AAAAMMDD)\nanio · trimestre · mes · día"),
-        "pedido": (5.0, 9.4, "DWA_DIM_PEDIDO", "pedido_sk · pedido_id\nfechas · envío (sin medidas)"),
-        "producto": (9.8, 9.4, "DWA_DIM_PRODUCTO", "producto_sk · producto_id\ncategoría · proveedor · precio"),
-        "cliente": (0.2, 1.1, "DWA_DIM_CLIENTE", "cliente_sk · cliente_id · ciudad\nscore · ventas_totales*"),
+        "destino": (5.0, 9.4, "DWA_DIM_DESTINO", "destino_sk · destinatario\ndirección · ciudad · país"),
+        "producto": (9.8, 9.4, "DWA_DIM_PRODUCTO", "producto_sk · categoría\nclase_abc* · ranking*"),
+        "cliente": (0.2, 1.1, "DWA_DIM_CLIENTE", "cliente_sk · cliente_id · ciudad\nscore · segmento_rfm* (RFM)"),
         "empleado": (5.0, 1.1, "DWA_DIM_EMPLEADO", "empleado_sk · empleado_id\ncargo · jefe* · antigüedad*"),
         "transportista": (9.8, 1.1, "DWA_DIM_TRANSPORTISTA", "transportista_sk\ntransportista_id · nombre"),
     }
@@ -91,7 +92,7 @@ def estrella():
         caja(ax, x, y, 4.0, 1.5, t, c, GRIS, 12.5)
     # País: copo de nieve, colgado del cliente y del envío; sale a la izquierda del hecho de ventas.
     caja(ax, 0.2, -0.9, 4.0, 1.5, "DWA_DIM_PAIS", "pais_sk · pais · población\nPBI · pbi_per_capita*", GRIS, 12.5)
-    usa = {"tiempo": "VP", "pedido": "VP", "producto": "V", "cliente": "VP", "empleado": "VP", "transportista": "VP"}
+    usa = {"tiempo": "VP", "destino": "VP", "producto": "V", "cliente": "VP", "empleado": "VP", "transportista": "VP"}
     for d, hs in usa.items():
         x, y, _, _ = dims[d]
         arriba = y > 5
@@ -100,7 +101,7 @@ def estrella():
             px = min(max(x + 2.0, hx + 0.4), hx + hw - 0.4)
             linea(ax, x + 2.0, y if arriba else y + 1.5, px, hy + hh if arriba else hy)
     linea(ax, 2.2, 1.1, 2.2, 0.6)        # cliente -> país
-    ax.text(4.6, -0.15, "cliente → país: copo de nieve · país de envío: pais_envio_sk en los dos hechos\n"
+    ax.text(4.6, -0.15, "cliente → país y destino → país: copo de nieve · pais_envio_sk en los dos hechos\n"
             "* campo de la capa de Enriquecimiento · claves _sk: UUID v7",
             ha="left", va="center", fontsize=11.5, color=GRIS, linespacing=1.5)
     ax.set_ylim(-1.0, 11.0)
@@ -117,10 +118,16 @@ def columnas(con, tabla):
                            where table_name = ? order by column_index""", [tabla]).fetchall()
     corto = {"VARCHAR": "texto", "INTEGER": "entero", "BIGINT": "entero", "DOUBLE": "real", "BOOLEAN": "lógico",
              "TIMESTAMP": "momento", "UUID": "uuid", "JSON": "json", "DATE": "fecha"}
-    return [((("PK " if c in pk else "") + c), corto.get(t, t.lower())) for c, t in filas]
+    def marca(c):
+        if c in pk:
+            return "PK "
+        if (c.endswith("_sk") and tabla.startswith("DWA_")) or (c == "pedido_id" and tabla == "DWA_FACT_VENTAS"):
+            return "\u200b"
+        return ""
+    return [(marca(c) + c, corto.get(t, "decimal" if t.startswith("DECIMAL") else t.lower())) for c, t in filas]
 
 
-ANCHO, FILA, CAB, GAP_X, GAP_Y = 4.4, 0.36, 0.62, 2.9, 1.6
+ANCHO, FILA, CAB, GAP_X, GAP_Y = 4.6, 0.36, 0.62, 2.8, 1.6
 
 
 def tabla_der(ax, cols, tabla, x, y_top, color):
@@ -132,7 +139,8 @@ def tabla_der(ax, cols, tabla, x, y_top, color):
     for i, (c, t) in enumerate(cols):
         yy = y_top - CAB - FILA * (i + 0.5) - 0.05
         ax.text(x + 0.12, yy, c, ha="left", va="center", fontsize=10.5,
-                weight="bold" if c.startswith("PK ") else "normal", color="#222222")
+                weight="bold" if c.startswith("PK ") else "normal",
+                color=NARANJA if c.startswith("\u200b") else "#222222")
         ax.text(x + ANCHO - 0.12, yy, t, ha="right", va="center", fontsize=10.5, color=GRIS)
     return (x, y_top - h, ANCHO, h)
 
@@ -181,7 +189,7 @@ def der(archivo, grilla, relaciones, nota, color):
     for fila, h in zip(grilla, altos):
         for j, t in enumerate(fila):
             if t:
-                c = color if t.split("_")[0] in ("DQM", "MET", "DWM") else GRIS
+                c = color if t.split("_")[0] in ("DQM", "MET", "DWM") or t.startswith("DWA_FACT") else GRIS
                 r[t] = tabla_der(ax, cols[t], t, 0.2 + j * (ANCHO + GAP_X), y, c)
         y -= h + GAP_Y
     for a, b, texto in relaciones:
@@ -189,6 +197,21 @@ def der(archivo, grilla, relaciones, nota, color):
     ax.text(0.2, 0.2, nota, ha="left", va="bottom", fontsize=10.5, color=GRIS, linespacing=1.3)
     fig.tight_layout(pad=0.2)
     fig.savefig(archivo, dpi=200)
+
+
+def der_dwa():
+    der("fig_der_dwa.png", [
+        ["DWA_FACT_VENTAS", "DWA_FACT_PEDIDOS", "DWA_DIM_TIEMPO"],
+        ["DWA_DIM_CLIENTE", "DWA_DIM_PAIS", "DWA_DIM_PRODUCTO"],
+        ["DWA_DIM_EMPLEADO", "DWA_DIM_DESTINO", "DWA_DIM_TRANSPORTISTA"],
+    ], [
+        ("DWA_FACT_VENTAS", "DWA_FACT_PEDIDOS", "pedido_id"),
+        ("DWA_FACT_PEDIDOS", "DWA_DIM_TIEMPO", "fecha_*_sk"),
+        ("DWA_DIM_CLIENTE", "DWA_DIM_PAIS", "pais_sk"),
+        ("DWA_DIM_DESTINO", "DWA_DIM_PAIS", "pais_sk"),
+    ], "En naranja, las claves foráneas: cada *_sk apunta a la dimensión de su nombre (pais_envio_sk y\n"
+       "pais_sk a DWA_DIM_PAIS, fecha_*_sk a DWA_DIM_TIEMPO). De los hechos a cliente, producto, empleado,\n"
+       "destino y transportista no se dibujan flechas para no cruzarlas. pedido_id es dimensión degenerada.", AZUL)
 
 
 def der_dqm():
@@ -237,6 +260,7 @@ def der_dwm():
 if __name__ == "__main__":
     flujo()
     estrella()
+    der_dwa()
     der_dqm()
     der_met()
     der_dwm()

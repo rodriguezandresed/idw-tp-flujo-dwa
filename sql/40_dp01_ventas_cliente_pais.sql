@@ -7,16 +7,16 @@ CREATE OR REPLACE TABLE DP01_VENTAS_CLIENTE_PAIS AS
 SELECT t.anio, t.mes, t.nombre_mes,
        c.cliente_id, c.empresa, c.ciudad,
        p.pais, p.abreviatura, p.latitud, p.longitud, p.poblacion, p.pbi_per_capita,
-       c.score,
-       count(DISTINCT f.pedido_sk)                     AS pedidos,
+       c.score, c.segmento_rfm,
+       count(DISTINCT f.pedido_id)                     AS pedidos,
        sum(f.cantidad)                                 AS unidades,
        sum(f.importe_bruto)                            AS importe_bruto,
        sum(f.importe_neto)                             AS importe_neto,
        sum(f.importe_bruto) - sum(f.importe_neto)      AS descuento_otorgado,
        sum(f.flete_asignado)                           AS flete,
-       count(DISTINCT f.pedido_sk) FILTER (WHERE f.entrega_tardia) AS pedidos_tardios
+       count(DISTINCT f.pedido_id) FILTER (WHERE f.entrega_tardia) AS pedidos_tardios
 FROM DWA_FACT_VENTAS f
-JOIN DWA_DIM_PEDIDO pe  ON pe.pedido_sk = f.pedido_sk
+JOIN DWA_FACT_PEDIDOS pe ON pe.pedido_id = f.pedido_id
 JOIN DWA_DIM_TIEMPO t   ON t.fecha_sk = f.fecha_pedido_sk
 JOIN DWA_DIM_CLIENTE c  ON c.cliente_sk = f.cliente_sk
 JOIN DWA_DIM_PAIS p     ON p.pais_sk = c.pais_sk
@@ -26,7 +26,7 @@ ORDER BY t.anio, t.mes, importe_neto DESC;
 
 INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), '40_dp01_ventas_cliente_pais.sql',
-       'DWA_FACT_VENTAS, DWA_DIM_PEDIDO, DWA_DIM_TIEMPO, DWA_DIM_CLIENTE, DWA_DIM_PAIS', 'DP01_VENTAS_CLIENTE_PAIS', 'PUBLICACION',
+       'DWA_FACT_VENTAS, DWA_FACT_PEDIDOS, DWA_DIM_TIEMPO, DWA_DIM_CLIENTE, DWA_DIM_PAIS', 'DP01_VENTAS_CLIENTE_PAIS', 'PUBLICACION',
        (SELECT count(*) FROM DWA_FACT_VENTAS f JOIN DWA_DIM_TIEMPO t ON t.fecha_sk = f.fecha_pedido_sk WHERE t.anio = 1998),
        (SELECT count(*) FROM DP01_VENTAS_CLIENTE_PAIS), 0;
 
@@ -45,6 +45,7 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('DP01_VENTAS_CLIENTE_PAIS','poblacion','Producto de datos','Población del país (Ingesta2)'),
 ('DP01_VENTAS_CLIENTE_PAIS','pbi_per_capita','Producto de datos','PBI per cápita del país (Ingesta2)'),
 ('DP01_VENTAS_CLIENTE_PAIS','score','Producto de datos','Score del cliente (Ingesta2)'),
+('DP01_VENTAS_CLIENTE_PAIS','segmento_rfm','Producto de datos','Segmento RFM del cliente'),
 ('DP01_VENTAS_CLIENTE_PAIS','pedidos','Producto de datos','Pedidos del mes'),
 ('DP01_VENTAS_CLIENTE_PAIS','unidades','Producto de datos','Unidades vendidas'),
 ('DP01_VENTAS_CLIENTE_PAIS','importe_bruto','Producto de datos','Ventas antes de descuento'),
@@ -67,10 +68,11 @@ INSERT INTO MET_LINAJE VALUES
 ('DP01_VENTAS_CLIENTE_PAIS','poblacion','DWA_DIM_PAIS','poblacion','por DWA_DIM_CLIENTE.pais_sk','40_dp01_ventas_cliente_pais.sql'),
 ('DP01_VENTAS_CLIENTE_PAIS','pbi_per_capita','DWA_DIM_PAIS','pbi_per_capita','por DWA_DIM_CLIENTE.pais_sk','40_dp01_ventas_cliente_pais.sql'),
 ('DP01_VENTAS_CLIENTE_PAIS','score','DWA_DIM_CLIENTE','score','por cliente_sk','40_dp01_ventas_cliente_pais.sql'),
-('DP01_VENTAS_CLIENTE_PAIS','pedidos','DWA_FACT_VENTAS','pedido_sk','count(DISTINCT), pedidos activos','40_dp01_ventas_cliente_pais.sql'),
+('DP01_VENTAS_CLIENTE_PAIS','segmento_rfm','DWA_DIM_CLIENTE','segmento_rfm','por cliente_sk','40_dp01_ventas_cliente_pais.sql'),
+('DP01_VENTAS_CLIENTE_PAIS','pedidos','DWA_FACT_VENTAS','pedido_id','count(DISTINCT), pedidos activos','40_dp01_ventas_cliente_pais.sql'),
 ('DP01_VENTAS_CLIENTE_PAIS','unidades','DWA_FACT_VENTAS','cantidad','sum','40_dp01_ventas_cliente_pais.sql'),
 ('DP01_VENTAS_CLIENTE_PAIS','importe_bruto','DWA_FACT_VENTAS','importe_bruto','sum','40_dp01_ventas_cliente_pais.sql'),
 ('DP01_VENTAS_CLIENTE_PAIS','importe_neto','DWA_FACT_VENTAS','importe_neto','sum','40_dp01_ventas_cliente_pais.sql'),
 ('DP01_VENTAS_CLIENTE_PAIS','descuento_otorgado','DWA_FACT_VENTAS','importe_neto','sum(importe_bruto) − sum(importe_neto)','40_dp01_ventas_cliente_pais.sql'),
 ('DP01_VENTAS_CLIENTE_PAIS','flete','DWA_FACT_VENTAS','flete_asignado','sum','40_dp01_ventas_cliente_pais.sql'),
-('DP01_VENTAS_CLIENTE_PAIS','pedidos_tardios','DWA_FACT_VENTAS','entrega_tardia','count(DISTINCT pedido_sk) con entrega_tardia','40_dp01_ventas_cliente_pais.sql');
+('DP01_VENTAS_CLIENTE_PAIS','pedidos_tardios','DWA_FACT_VENTAS','entrega_tardia','count(DISTINCT pedido_id) con entrega_tardia','40_dp01_ventas_cliente_pais.sql');

@@ -59,6 +59,8 @@ streamlit run tablero/app.py
 | Modelo (21/11/2026, cambio) | `DWA_DIM_PEDIDO` queda solo con atributos descriptivos (fechas, envío, claves de negocio). El flete y los totales del pedido pasan a **`DWA_FACT_PEDIDOS`** (grano pedido), segundo hecho con las mismas dimensiones. El modelo se nombra como es: **constelación de dos hechos**, con el país como copo de nieve (cliente → país) |
 | Memoria con vigencia (21/11/2026, cambio) | Además de la historia por campo, **`DWM_VERSIONES`**: una fila por versión de cada fila de dimensión, con `ingesta_desde`, `ingesta_hasta`, `vigente_desde`, `vigente_hasta` y la fila completa en JSON (SCD tipo 2 en la Memoria; el DWA queda con el valor vigente). La macro `dwm_al(entidad, ingesta)` devuelve la dimensión como estaba al cierre de una ingesta |
 | Linaje (21/11/2026) | **`MET_LINAJE`**: para cada campo de `TXT_`, `TMP_`, `DWA_` y `DP01_`, tabla y campo de origen, transformación y script. `TXT_` ← CSV y `TMP_` ← `TXT_` se generan del catálogo (mismos nombres); `DWA_` y `DP01_` se escriben a mano junto a la vista que los carga |
+| Pedido como dimensión degenerada (22/11/2026, cambio) | La rúbrica marcó `DWA_DIM_PEDIDO` como redundante (mismo grano que `DWA_FACT_PEDIDOS`). Se elimina: `pedido_id` queda como **dimensión degenerada** en los dos hechos (PK de `DWA_FACT_PEDIDOS`; `(pedido_id, producto_sk)` en ventas), y la dirección de envío pasa a **`DWA_DIM_DESTINO`** (una fila por destino distinto, con `pais_sk`). Las fechas van como `fecha_*_sk`. La historia del pedido se compara con valores de negocio (cliente, fechas, destino, flete) reconstruidos desde las dimensiones, con entidad `DWA_FACT_PEDIDOS`; el pedido se versiona en `DWM_VERSIONES` |
+| Enriquecimiento analítico (22/11/2026) | **RFM del cliente** (recencia, frecuencia y monto en quintiles 1 a 5 y segmento: Campeón, Leal, Nuevo, En riesgo, Perdido, Ocasional, Sin compras) y **clase ABC del producto** (A hasta el 80 % acumulado de ventas netas, B hasta el 95 %, C el resto) con su ranking. Solo pedidos activos. El segmento pasa al DP01 |
 | DER de control (21/11/2026) | `figuras.py` dibuja el DER de DQM, MET y DWM leyendo las columnas de `dwa.duckdb`, así no se desactualiza |
 | Entrega | `empaquetar.py` arma `entrega-idw.zip` (base, scripts, tableros, datos e informe); no se versiona |
 | SQL no estándar usado | `read_csv`, `UNPIVOT`, `COLUMNS(*)`, macros (`nn`, `acepta`, `integra`, `dif`, `huella`), `query_table`, `TRY_CAST`, `uuidv7()`. Todo lo demás es SQL estándar |
@@ -183,9 +185,9 @@ adquisición, T2 ingeniería, T3 actualización, T4 publicación.
 | T2.7 | 8c | Ninguna clave del hecho queda sin dimensión (0 huérfanos) |
 | T2.8 | 8c | Los 5 clientes de México tienen país `Mexico` y todos los códigos postales de México, España y Alemania tienen 5 dígitos en el DWA (D11, D12b) |
 | T2.9 | 8c | La carga respetó el orden de prevalencia (D8): el orden de `DQM_LOG` coincide |
-| T2.10 | 7 | Hay perfil de las 9 tablas del DWA en el DQM después de cada ingesta |
+| T2.10 | 7 | Hay perfil de las 9 tablas del DWA (7 dimensiones con destino, 2 hechos) en el DQM después de cada ingesta |
 | T2.11 | 5 | Cada campo de `TXT_`, `TMP_`, `DWA_` y `DP01_` tiene linaje en `MET_LINAJE`, y cada origen nombrado existe en la base (o es un CSV de la ingesta) |
-| T2.12 | 6 | `DWA_DIM_PEDIDO` no tiene medidas; `DWA_FACT_PEDIDOS` tiene un pedido por fila (836 al cierre), el flete suma lo mismo que `TMP_ORDERS` y `importe_total` = suma de `importe_neto` del hecho de líneas |
+| T2.12 | 6 | No existe `DWA_DIM_PEDIDO` (pedido_id degenerado); `DWA_FACT_PEDIDOS` tiene un pedido por fila (836 al cierre), sin claves de negocio de otras entidades, el flete suma lo mismo que `TMP_ORDERS` y `importe_total` = suma de `importe_neto` del hecho de líneas |
 
 ### T3 · Actualización (pasos 9 a 11)
 
@@ -203,6 +205,7 @@ adquisición, T2 ingeniería, T3 actualización, T4 publicación.
 | T3.10 | 9d | Decisión por ingesta: Ingesta1 TOTAL, Ingesta2 PARCIAL; world-data 195 leídas, 194 cargadas, 1 rechazada (el país ilegible) |
 | T3.11 | 9e, rec. 19 | 24 errores `TEXTO` detectados, 23 corregidos a NULL, ningún U+FFFD en `DWA_DIM_PAIS` |
 | T3.12 | 9f | `DWM_VERSIONES`: una versión vigente por fila de dimensión; ALFKI tiene 2 versiones (la 1 cerrada en la ingesta 2 con su ciudad vieja) y `dwm_al('DWA_DIM_PRODUCTO', 1)` devuelve los precios anteriores de los productos 6, 7 y 12 |
+| T3.14 | 6 | RFM: todo cliente con compras tiene quintiles 1 a 5 y segmento; sin compras, 'Sin compras'. ABC: el ranking 1 es el producto de más ventas; la clase A acumula hasta el 80 % y cada producto cae en la clase de su participación acumulada. (Se descartó exigir menos productos A que C: en Northwind las ventas están repartidas y A tiene 35 productos contra 19 de C) |
 | T3.13 | 9c | Bajas: con los datos reales, 0 bajas y su huella en `DQM_PROCESOS`. Sobre una copia con `bajas.csv` inyectado (WHITC, pedido 11077 y un producto inexistente): 2 bajas aplicadas con historia y versión nueva, 1 rechazada en `DQM_ERRORES`, y el DP01 sin las ventas de 11077 |
 
 ### T4 · Publicación (pasos 12 y 13)
@@ -231,9 +234,10 @@ adquisición, T2 ingeniería, T3 actualización, T4 publicación.
 | 8 | Tableros Streamlit (`tablero/`), revisados en el navegador | `[x]` |
 | 9 | Informe (`informe-idw.pdf`), validado con `validar-tp` y con una auditoría independiente de la consigna | `[x]` |
 | 10 | Rúbrica a 9: segundo hecho de pedidos, versiones con vigencia en la Memoria, bajas, linaje y DER de DQM/MET/DWM (21/11/2026) | `[x]` |
-| 11 | Presentación de 10 minutos | `[ ]` |
+| 11 | Segunda vuelta de rúbrica: pedido degenerado y dimensión destino, RFM y ABC, DER completo del DWA (22/11/2026) | `[x]` |
+| 12 | Presentación de 10 minutos | `[ ]` |
 
-Última corrida (21/11/2026): `run.py` 34 ejecuciones OK, `tests.py` **45/45**, `revisar_entrega.py` 0 hallazgos, ZIP de 51 archivos.
+Última corrida (22/11/2026): `run.py` 34 ejecuciones OK, `tests.py` **46/46**, `revisar_entrega.py` 0 hallazgos, ZIP de 51 archivos.
 
 ## 7. Pendiente de verificar
 

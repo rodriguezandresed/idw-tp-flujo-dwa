@@ -1,10 +1,13 @@
 -- Etapa: 2 · Ingeniería (pasos 6 y 7)
--- Descripción: Crea el modelo dimensional del DWA (constelación de dos hechos, línea de pedido y pedido, con dimensiones compartidas), la capa de Memoria (historia por campo y versiones con vigencia) y las vistas de claves del DWA; documenta todo y su linaje en Metadata.
+-- Descripción: Crea el modelo dimensional del DWA (constelación de dos hechos, línea de pedido y pedido, con dimensiones compartidas y el pedido como dimensión degenerada), la capa de Memoria (historia por campo y versiones con vigencia) y las vistas de claves del DWA; documenta todo y su linaje en Metadata.
 
 -- Dos hechos con las mismas dimensiones (constelación):
 --   DWA_FACT_VENTAS   grano línea de pedido (pedido × producto)
 --   DWA_FACT_PEDIDOS  grano pedido: flete y totales, que son del pedido y no de la línea
--- DWA_DIM_CLIENTE apunta a DWA_DIM_PAIS (pais_sk): en ese tramo el modelo es copo de nieve.
+-- El número de pedido es una dimensión degenerada: vive en los hechos (pedido_id), sin tabla
+-- propia, porque todo lo descriptivo del pedido ya es otra dimensión (cliente, vendedor,
+-- transportista, fechas, destino). DWA_DIM_CLIENTE y DWA_DIM_DESTINO apuntan a DWA_DIM_PAIS
+-- (pais_sk): en ese tramo el modelo es copo de nieve.
 -- Claves subrogadas (_sk) UUID v7 en las dimensiones (ordenables por momento de alta);
 -- la clave de negocio (_id) se conserva. DWA_DIM_TIEMPO usa clave inteligente AAAAMMDD.
 -- ingesta_alta / ingesta_modif: en qué ingesta entró o cambió por última vez la fila.
@@ -70,6 +73,10 @@ CREATE TABLE DWA_DIM_PRODUCTO (
     cantidad_por_unidad  VARCHAR,
     precio_lista         DECIMAL(10, 2),
     discontinuado        BOOLEAN,
+    ventas_netas         DOUBLE,             -- enriquecimiento
+    ranking_ventas       INTEGER,            -- enriquecimiento
+    participacion_acum   DOUBLE,             -- enriquecimiento: % acumulado de ventas
+    clase_abc            VARCHAR,            -- enriquecimiento: A, B o C
     activo               BOOLEAN DEFAULT true,
     ingesta_alta         INTEGER,
     ingesta_modif        INTEGER
@@ -92,42 +99,40 @@ CREATE TABLE DWA_DIM_CLIENTE (
     ventas_totales    DOUBLE,                -- enriquecimiento
     primera_compra    DATE,                  -- enriquecimiento
     ultima_compra     DATE,                  -- enriquecimiento
+    recencia_dias     INTEGER,               -- enriquecimiento: RFM
+    rfm_r             INTEGER,               -- enriquecimiento: RFM, quintil 1 a 5
+    rfm_f             INTEGER,               -- enriquecimiento: RFM
+    rfm_m             INTEGER,               -- enriquecimiento: RFM
+    segmento_rfm      VARCHAR,               -- enriquecimiento: RFM
     activo            BOOLEAN DEFAULT true,
     ingesta_alta      INTEGER,
     ingesta_modif     INTEGER
 );
 
--- Cabecera del pedido como dimensión: solo atributos descriptivos (fechas, envío y las
--- claves de negocio con que se derivan las _sk de los hechos). Las medidas del pedido
--- están en DWA_FACT_PEDIDOS.
-CREATE TABLE DWA_DIM_PEDIDO (
-    pedido_sk            UUID DEFAULT uuidv7() PRIMARY KEY,
-    pedido_id            INTEGER NOT NULL UNIQUE,
-    cliente_id           VARCHAR,
-    empleado_id          INTEGER,
-    transportista_id     INTEGER,
-    fecha_pedido         DATE,
-    fecha_requerida      DATE,
-    fecha_envio          DATE,
+-- Destino del envío: una fila por combinación distinta de destinatario y dirección. No
+-- cambia: otra dirección es otro destino. Un pedido que cambia de destino cambia de destino_sk.
+CREATE TABLE DWA_DIM_DESTINO (
+    destino_sk           UUID DEFAULT uuidv7() PRIMARY KEY,
     nombre_envio         VARCHAR,
     direccion_envio      VARCHAR,
     ciudad_envio         VARCHAR,
     region_envio         VARCHAR,
     codigo_postal_envio  VARCHAR,
     pais_envio           VARCHAR,
-    pais_envio_sk        UUID,
-    activo               BOOLEAN DEFAULT true,
+    pais_sk              UUID,
     ingesta_alta         INTEGER,
     ingesta_modif        INTEGER
 );
 
 -- Hecho de pedidos: una fila por pedido, también los que todavía no tienen líneas
--- (11078 a 11080 en la Ingesta1, con cantidad_lineas = 0).
+-- (11078 a 11080 en la Ingesta1, con cantidad_lineas = 0). pedido_id es la dimensión
+-- degenerada y la clave.
 CREATE TABLE DWA_FACT_PEDIDOS (
-    pedido_sk           UUID PRIMARY KEY,
+    pedido_id           INTEGER PRIMARY KEY,
     cliente_sk          UUID,
     empleado_sk         UUID,
     transportista_sk    UUID,
+    destino_sk          UUID,
     pais_envio_sk       UUID,
     fecha_pedido_sk     INTEGER,
     fecha_requerida_sk  INTEGER,
@@ -139,16 +144,18 @@ CREATE TABLE DWA_FACT_PEDIDOS (
     importe_total       DOUBLE,              -- enriquecimiento
     dias_entrega        INTEGER,             -- enriquecimiento
     entrega_tardia      BOOLEAN,             -- enriquecimiento
+    activo              BOOLEAN DEFAULT true,
     ingesta_alta        INTEGER,
     ingesta_modif       INTEGER
 );
 
 CREATE TABLE DWA_FACT_VENTAS (
-    pedido_sk         UUID NOT NULL,
+    pedido_id         INTEGER NOT NULL,      -- dimensión degenerada
     producto_sk       UUID NOT NULL,
     cliente_sk        UUID,
     empleado_sk       UUID,
     transportista_sk  UUID,
+    destino_sk        UUID,
     pais_envio_sk     UUID,
     fecha_pedido_sk   INTEGER,
     fecha_envio_sk    INTEGER,
@@ -162,7 +169,7 @@ CREATE TABLE DWA_FACT_VENTAS (
     entrega_tardia    BOOLEAN,               -- enriquecimiento
     ingesta_alta      INTEGER,
     ingesta_modif     INTEGER,
-    PRIMARY KEY (pedido_sk, producto_sk)
+    PRIMARY KEY (pedido_id, producto_sk)
 );
 
 -- Capa de Memoria: historia de cada campo modificado.
@@ -206,7 +213,7 @@ CREATE OR REPLACE VIEW V_CLAVES_DWA AS
           SELECT 'customers' AS tabla, 'customerID' AS campo, cliente_id AS valor FROM DWA_DIM_CLIENTE
 UNION ALL SELECT 'employees', 'employeeID', CAST(empleado_id AS VARCHAR) FROM DWA_DIM_EMPLEADO
 UNION ALL SELECT 'shippers', 'shipperid', CAST(transportista_id AS VARCHAR) FROM DWA_DIM_TRANSPORTISTA
-UNION ALL SELECT 'orders', 'orderID', CAST(pedido_id AS VARCHAR) FROM DWA_DIM_PEDIDO
+UNION ALL SELECT 'orders', 'orderID', CAST(pedido_id AS VARCHAR) FROM DWA_FACT_PEDIDOS
 UNION ALL SELECT 'products', 'productID', CAST(producto_id AS VARCHAR) FROM DWA_DIM_PRODUCTO
 UNION ALL SELECT DISTINCT 'suppliers', 'supplierID', CAST(proveedor_id AS VARCHAR) FROM DWA_DIM_PRODUCTO
 UNION ALL SELECT DISTINCT 'categories', 'categoryID', CAST(categoria_id AS VARCHAR) FROM DWA_DIM_PRODUCTO;
@@ -224,9 +231,6 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('DWA_DIM_EMPLEADO','*','DWA','Dimensión empleado (vendedor que tomó el pedido)'),
 ('DWA_DIM_PRODUCTO','*','DWA','Dimensión producto, con categoría y proveedor desnormalizados'),
 ('DWA_DIM_CLIENTE','*','DWA','Dimensión cliente'),
-('DWA_DIM_PEDIDO','*','DWA','Cabecera del pedido: cliente, vendedor, fechas y envío (sin medidas)'),
-('DWA_FACT_PEDIDOS','*','DWA','Hecho de pedidos, una fila por pedido: flete y totales del pedido'),
-('DWA_FACT_VENTAS','*','DWA','Hecho de ventas, una fila por línea de pedido'),
 ('DWM_HISTORIA','*','Memoria','Historia de cada campo modificado en el DWA: valor anterior, nuevo e ingesta'),
 ('DWM_VERSIONES','*','Memoria','Versiones de cada fila de dimensión con su vigencia (ingesta y momento desde/hasta)'),
 -- campos comunes a varias tablas (tabla '*')
@@ -293,27 +297,33 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('DWA_DIM_CLIENTE','ventas_totales','Enriquecimiento','Suma de importe_neto del cliente'),
 ('DWA_DIM_CLIENTE','primera_compra','Enriquecimiento','Fecha del primer pedido'),
 ('DWA_DIM_CLIENTE','ultima_compra','Enriquecimiento','Fecha del último pedido'),
--- DWA_DIM_PEDIDO
-('DWA_DIM_PEDIDO','pedido_sk','DWA','Clave subrogada (UUID v7)'),
-('DWA_DIM_PEDIDO','pedido_id','DWA','Clave de negocio (orderID)'),
-('DWA_DIM_PEDIDO','cliente_id','DWA','Cliente del pedido'),
-('DWA_DIM_PEDIDO','empleado_id','DWA','Vendedor'),
-('DWA_DIM_PEDIDO','transportista_id','DWA','Transportista'),
-('DWA_DIM_PEDIDO','fecha_pedido','DWA','Fecha del pedido (NULL = desconocida)'),
-('DWA_DIM_PEDIDO','fecha_requerida','DWA','Fecha comprometida de entrega'),
-('DWA_DIM_PEDIDO','fecha_envio','DWA','Fecha de envío (NULL = no enviado)'),
-('DWA_DIM_PEDIDO','nombre_envio','DWA','Destinatario'),
-('DWA_DIM_PEDIDO','direccion_envio','DWA','Dirección de envío'),
-('DWA_DIM_PEDIDO','ciudad_envio','DWA','Ciudad de envío'),
-('DWA_DIM_PEDIDO','region_envio','DWA','Región de envío'),
-('DWA_DIM_PEDIDO','codigo_postal_envio','DWA','Código postal de envío'),
-('DWA_DIM_PEDIDO','pais_envio','DWA','País de envío'),
-('DWA_DIM_PEDIDO','pais_envio_sk','DWA','Clave subrogada del país de envío'),
+('DWA_DIM_DESTINO','*','DWA','Destino del envío: destinatario y dirección, una fila por combinación distinta'),
+('DWA_FACT_PEDIDOS','*','DWA','Hecho de pedidos, una fila por pedido: flete y totales; pedido_id es dimensión degenerada'),
+('DWA_FACT_VENTAS','*','DWA','Hecho de ventas, una fila por línea de pedido'),
+-- DWA_DIM_DESTINO
+('DWA_DIM_DESTINO','destino_sk','DWA','Clave subrogada (UUID v7)'),
+('DWA_DIM_DESTINO','nombre_envio','DWA','Destinatario'),
+('DWA_DIM_DESTINO','direccion_envio','DWA','Dirección de envío'),
+('DWA_DIM_DESTINO','ciudad_envio','DWA','Ciudad de envío'),
+('DWA_DIM_DESTINO','region_envio','DWA','Región de envío'),
+('DWA_DIM_DESTINO','codigo_postal_envio','DWA','Código postal de envío'),
+('DWA_DIM_DESTINO','pais_envio','DWA','País de envío'),
+-- RFM y ABC
+('DWA_DIM_CLIENTE','recencia_dias','Enriquecimiento','Días entre la última compra y la última fecha de pedido del DWA'),
+('DWA_DIM_CLIENTE','rfm_r','Enriquecimiento','Quintil de recencia (5 = compró más recientemente)'),
+('DWA_DIM_CLIENTE','rfm_f','Enriquecimiento','Quintil de frecuencia (5 = más pedidos)'),
+('DWA_DIM_CLIENTE','rfm_m','Enriquecimiento','Quintil de monto (5 = más ventas)'),
+('DWA_DIM_CLIENTE','segmento_rfm','Enriquecimiento','Campeón, Leal, Nuevo, En riesgo, Perdido, Ocasional o Sin compras'),
+('DWA_DIM_PRODUCTO','ventas_netas','Enriquecimiento','Suma de importe_neto de pedidos activos'),
+('DWA_DIM_PRODUCTO','ranking_ventas','Enriquecimiento','Puesto por ventas netas (1 = el que más vende)'),
+('DWA_DIM_PRODUCTO','participacion_acum','Enriquecimiento','Participación acumulada en las ventas, de mayor a menor'),
+('DWA_DIM_PRODUCTO','clase_abc','Enriquecimiento','A hasta el 80 % acumulado, B hasta el 95 %, C el resto'),
 -- DWA_FACT_PEDIDOS
-('DWA_FACT_PEDIDOS','pedido_sk','DWA','Pedido (DWA_DIM_PEDIDO)'),
+('DWA_FACT_PEDIDOS','pedido_id','DWA','Número de pedido (dimensión degenerada; orderID)'),
 ('DWA_FACT_PEDIDOS','cliente_sk','DWA','Cliente (DWA_DIM_CLIENTE)'),
 ('DWA_FACT_PEDIDOS','empleado_sk','DWA','Vendedor (DWA_DIM_EMPLEADO)'),
 ('DWA_FACT_PEDIDOS','transportista_sk','DWA','Transportista (DWA_DIM_TRANSPORTISTA)'),
+('DWA_FACT_PEDIDOS','destino_sk','DWA','Destino del envío (DWA_DIM_DESTINO)'),
 ('DWA_FACT_PEDIDOS','pais_envio_sk','DWA','País de envío (DWA_DIM_PAIS)'),
 ('DWA_FACT_PEDIDOS','fecha_pedido_sk','DWA','Fecha del pedido (DWA_DIM_TIEMPO); 0 = desconocida'),
 ('DWA_FACT_PEDIDOS','fecha_requerida_sk','DWA','Fecha requerida (DWA_DIM_TIEMPO); 0 = desconocida'),
@@ -326,11 +336,12 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('DWA_FACT_PEDIDOS','dias_entrega','Enriquecimiento','Días entre pedido y envío'),
 ('DWA_FACT_PEDIDOS','entrega_tardia','Enriquecimiento','Enviado después de la fecha requerida'),
 -- DWA_FACT_VENTAS
-('DWA_FACT_VENTAS','pedido_sk','DWA','Pedido (DWA_DIM_PEDIDO)'),
+('DWA_FACT_VENTAS','pedido_id','DWA','Número de pedido (dimensión degenerada)'),
 ('DWA_FACT_VENTAS','producto_sk','DWA','Producto (DWA_DIM_PRODUCTO)'),
 ('DWA_FACT_VENTAS','cliente_sk','DWA','Cliente (DWA_DIM_CLIENTE)'),
 ('DWA_FACT_VENTAS','empleado_sk','DWA','Vendedor (DWA_DIM_EMPLEADO)'),
 ('DWA_FACT_VENTAS','transportista_sk','DWA','Transportista (DWA_DIM_TRANSPORTISTA)'),
+('DWA_FACT_VENTAS','destino_sk','DWA','Destino del envío (DWA_DIM_DESTINO)'),
 ('DWA_FACT_VENTAS','pais_envio_sk','DWA','País de envío (DWA_DIM_PAIS)'),
 ('DWA_FACT_VENTAS','fecha_pedido_sk','DWA','Fecha del pedido (DWA_DIM_TIEMPO)'),
 ('DWA_FACT_VENTAS','fecha_envio_sk','DWA','Fecha de envío (DWA_DIM_TIEMPO); 0 = no enviado'),
@@ -422,55 +433,56 @@ INSERT INTO MET_LINAJE VALUES
 ('DWA_DIM_CLIENTE','pais','TMP_CUSTOMERS','country','pais_std (MET_PAISES)','22_cargar_dwa.sql'),
 ('DWA_DIM_CLIENTE','pais_sk','DWA_DIM_PAIS','pais_sk','por pais','22_cargar_dwa.sql'),
 ('DWA_DIM_CLIENTE','telefono','TMP_CUSTOMERS','phone','directo','22_cargar_dwa.sql'),
-('DWA_DIM_CLIENTE','cantidad_pedidos','DWA_FACT_VENTAS','pedido_sk','count(DISTINCT) de pedidos activos del cliente','23_enriquecer.sql'),
+('DWA_DIM_CLIENTE','cantidad_pedidos','DWA_FACT_PEDIDOS','pedido_id','count(DISTINCT) de pedidos activos del cliente','23_enriquecer.sql'),
 ('DWA_DIM_CLIENTE','ventas_totales','DWA_FACT_VENTAS','importe_neto','sum de pedidos activos del cliente','23_enriquecer.sql'),
-('DWA_DIM_CLIENTE','primera_compra','DWA_DIM_PEDIDO','fecha_pedido','min de pedidos activos del cliente','23_enriquecer.sql'),
-('DWA_DIM_CLIENTE','ultima_compra','DWA_DIM_PEDIDO','fecha_pedido','max de pedidos activos del cliente','23_enriquecer.sql'),
--- DWA_DIM_PEDIDO
-('DWA_DIM_PEDIDO','pedido_id','TMP_ORDERS','orderID','directo','22_cargar_dwa.sql'),
-('DWA_DIM_PEDIDO','cliente_id','TMP_ORDERS','customerID','directo (ya corregido CLIENTE_POR_ENVIO)','22_cargar_dwa.sql'),
-('DWA_DIM_PEDIDO','empleado_id','TMP_ORDERS','employeeID','directo','22_cargar_dwa.sql'),
-('DWA_DIM_PEDIDO','transportista_id','TMP_ORDERS','shipVia','directo','22_cargar_dwa.sql'),
-('DWA_DIM_PEDIDO','fecha_pedido','TMP_ORDERS','orderDate','CAST a DATE (centinela 1900-00-00 → NULL)','22_cargar_dwa.sql'),
-('DWA_DIM_PEDIDO','fecha_requerida','TMP_ORDERS','requiredDate','CAST a DATE','22_cargar_dwa.sql'),
-('DWA_DIM_PEDIDO','fecha_envio','TMP_ORDERS','shippedDate','CAST a DATE','22_cargar_dwa.sql'),
-('DWA_DIM_PEDIDO','nombre_envio','TMP_ORDERS','shipName','directo','22_cargar_dwa.sql'),
-('DWA_DIM_PEDIDO','direccion_envio','TMP_ORDERS','shipAddress','directo','22_cargar_dwa.sql'),
-('DWA_DIM_PEDIDO','ciudad_envio','TMP_ORDERS','shipCity','directo','22_cargar_dwa.sql'),
-('DWA_DIM_PEDIDO','region_envio','TMP_ORDERS','shipRegion','directo','22_cargar_dwa.sql'),
-('DWA_DIM_PEDIDO','codigo_postal_envio','TMP_ORDERS','shipPostalCode','directo (ya corregido CP_CERO)','22_cargar_dwa.sql'),
-('DWA_DIM_PEDIDO','pais_envio','TMP_ORDERS','shipCountry','pais_std (MET_PAISES)','22_cargar_dwa.sql'),
-('DWA_DIM_PEDIDO','pais_envio_sk','DWA_DIM_PAIS','pais_sk','por pais_envio','22_cargar_dwa.sql'),
--- DWA_FACT_PEDIDOS
-('DWA_FACT_PEDIDOS','pedido_sk','DWA_DIM_PEDIDO','pedido_sk','por orderID','22_cargar_dwa.sql'),
-('DWA_FACT_PEDIDOS','cliente_sk','DWA_DIM_CLIENTE','cliente_sk','por DWA_DIM_PEDIDO.cliente_id','22_cargar_dwa.sql'),
-('DWA_FACT_PEDIDOS','empleado_sk','DWA_DIM_EMPLEADO','empleado_sk','por DWA_DIM_PEDIDO.empleado_id','22_cargar_dwa.sql'),
-('DWA_FACT_PEDIDOS','transportista_sk','DWA_DIM_TRANSPORTISTA','transportista_sk','por DWA_DIM_PEDIDO.transportista_id','22_cargar_dwa.sql'),
-('DWA_FACT_PEDIDOS','pais_envio_sk','DWA_DIM_PEDIDO','pais_envio_sk','directo','22_cargar_dwa.sql'),
-('DWA_FACT_PEDIDOS','fecha_pedido_sk','DWA_DIM_PEDIDO','fecha_pedido','fecha_sk(); 0 = desconocida','22_cargar_dwa.sql'),
-('DWA_FACT_PEDIDOS','fecha_requerida_sk','DWA_DIM_PEDIDO','fecha_requerida','fecha_sk(); 0 = desconocida','22_cargar_dwa.sql'),
-('DWA_FACT_PEDIDOS','fecha_envio_sk','DWA_DIM_PEDIDO','fecha_envio','fecha_sk(); 0 = no enviado','22_cargar_dwa.sql'),
+('DWA_DIM_CLIENTE','primera_compra','DWA_DIM_TIEMPO','fecha','min de pedidos activos del cliente','23_enriquecer.sql'),
+('DWA_DIM_CLIENTE','ultima_compra','DWA_DIM_TIEMPO','fecha','max de pedidos activos del cliente','23_enriquecer.sql'),
+('DWA_DIM_DESTINO','nombre_envio','TMP_ORDERS','shipName','distintos por combinación de envío','22_cargar_dwa.sql'),
+('DWA_DIM_DESTINO','direccion_envio','TMP_ORDERS','shipAddress','directo','22_cargar_dwa.sql'),
+('DWA_DIM_DESTINO','ciudad_envio','TMP_ORDERS','shipCity','directo','22_cargar_dwa.sql'),
+('DWA_DIM_DESTINO','region_envio','TMP_ORDERS','shipRegion','directo','22_cargar_dwa.sql'),
+('DWA_DIM_DESTINO','codigo_postal_envio','TMP_ORDERS','shipPostalCode','directo (ya corregido CP_CERO)','22_cargar_dwa.sql'),
+('DWA_DIM_DESTINO','pais_envio','TMP_ORDERS','shipCountry','pais_std (MET_PAISES)','22_cargar_dwa.sql'),
+('DWA_DIM_DESTINO','pais_sk','DWA_DIM_PAIS','pais_sk','por pais_envio','22_cargar_dwa.sql'),
+('DWA_DIM_CLIENTE','recencia_dias','DWA_DIM_CLIENTE','ultima_compra','max(fecha de pedido activo del DWA) − ultima_compra','23_enriquecer.sql'),
+('DWA_DIM_CLIENTE','rfm_r','DWA_DIM_CLIENTE','recencia_dias','ntile(5), menor recencia = 5','23_enriquecer.sql'),
+('DWA_DIM_CLIENTE','rfm_f','DWA_DIM_CLIENTE','cantidad_pedidos','ntile(5)','23_enriquecer.sql'),
+('DWA_DIM_CLIENTE','rfm_m','DWA_DIM_CLIENTE','ventas_totales','ntile(5)','23_enriquecer.sql'),
+('DWA_DIM_CLIENTE','segmento_rfm','DWA_DIM_CLIENTE','rfm_r','reglas sobre rfm_r, rfm_f y rfm_m','23_enriquecer.sql'),
+('DWA_DIM_PRODUCTO','ventas_netas','DWA_FACT_VENTAS','importe_neto','sum por producto, pedidos activos','23_enriquecer.sql'),
+('DWA_DIM_PRODUCTO','ranking_ventas','DWA_DIM_PRODUCTO','ventas_netas','rank() de mayor a menor','23_enriquecer.sql'),
+('DWA_DIM_PRODUCTO','participacion_acum','DWA_DIM_PRODUCTO','ventas_netas','suma acumulada / total','23_enriquecer.sql'),
+('DWA_DIM_PRODUCTO','clase_abc','DWA_DIM_PRODUCTO','participacion_acum','A <= 80 %, B <= 95 %, C resto','23_enriquecer.sql'),
+('DWA_FACT_PEDIDOS','pedido_id','TMP_ORDERS','orderID','directo (dimensión degenerada)','22_cargar_dwa.sql'),
+('DWA_FACT_PEDIDOS','cliente_sk','DWA_DIM_CLIENTE','cliente_sk','por TMP_ORDERS.customerID (ya corregido CLIENTE_POR_ENVIO)','22_cargar_dwa.sql'),
+('DWA_FACT_PEDIDOS','empleado_sk','DWA_DIM_EMPLEADO','empleado_sk','por TMP_ORDERS.employeeID','22_cargar_dwa.sql'),
+('DWA_FACT_PEDIDOS','transportista_sk','DWA_DIM_TRANSPORTISTA','transportista_sk','por TMP_ORDERS.shipVia','22_cargar_dwa.sql'),
+('DWA_FACT_PEDIDOS','destino_sk','DWA_DIM_DESTINO','destino_sk','por los seis campos de envío de TMP_ORDERS','22_cargar_dwa.sql'),
+('DWA_FACT_PEDIDOS','pais_envio_sk','DWA_DIM_DESTINO','pais_sk','por destino_sk','22_cargar_dwa.sql'),
+('DWA_FACT_PEDIDOS','fecha_pedido_sk','TMP_ORDERS','orderDate','fecha_sk(); centinela 1900-00-00 → 0 (desconocida)','22_cargar_dwa.sql'),
+('DWA_FACT_PEDIDOS','fecha_requerida_sk','TMP_ORDERS','requiredDate','fecha_sk(); 0 = desconocida','22_cargar_dwa.sql'),
+('DWA_FACT_PEDIDOS','fecha_envio_sk','TMP_ORDERS','shippedDate','fecha_sk(); 0 = no enviado','22_cargar_dwa.sql'),
 ('DWA_FACT_PEDIDOS','flete','TMP_ORDERS','freight','directo','22_cargar_dwa.sql'),
 ('DWA_FACT_PEDIDOS','cantidad_lineas','DWA_FACT_VENTAS','producto_sk','count por pedido','23_enriquecer.sql'),
 ('DWA_FACT_PEDIDOS','unidades','DWA_FACT_VENTAS','cantidad','sum por pedido','23_enriquecer.sql'),
 ('DWA_FACT_PEDIDOS','importe_bruto','DWA_FACT_VENTAS','importe_bruto','sum por pedido','23_enriquecer.sql'),
 ('DWA_FACT_PEDIDOS','importe_total','DWA_FACT_VENTAS','importe_neto','sum por pedido','23_enriquecer.sql'),
-('DWA_FACT_PEDIDOS','dias_entrega','DWA_DIM_PEDIDO','fecha_envio','fecha_envio − fecha_pedido en días','23_enriquecer.sql'),
-('DWA_FACT_PEDIDOS','entrega_tardia','DWA_DIM_PEDIDO','fecha_requerida','fecha_envio > fecha_requerida','23_enriquecer.sql'),
--- DWA_FACT_VENTAS
-('DWA_FACT_VENTAS','pedido_sk','DWA_DIM_PEDIDO','pedido_sk','por TMP_ORDER_DETAILS.orderID','22_cargar_dwa.sql'),
+('DWA_FACT_PEDIDOS','dias_entrega','DWA_DIM_TIEMPO','fecha','fecha de envío − fecha de pedido en días','23_enriquecer.sql'),
+('DWA_FACT_PEDIDOS','entrega_tardia','DWA_DIM_TIEMPO','fecha','fecha de envío > fecha requerida','23_enriquecer.sql'),
+('DWA_FACT_VENTAS','pedido_id','TMP_ORDER_DETAILS','orderID','directo (dimensión degenerada)','22_cargar_dwa.sql'),
 ('DWA_FACT_VENTAS','producto_sk','DWA_DIM_PRODUCTO','producto_sk','por TMP_ORDER_DETAILS.productID','22_cargar_dwa.sql'),
-('DWA_FACT_VENTAS','cliente_sk','DWA_DIM_CLIENTE','cliente_sk','por DWA_DIM_PEDIDO.cliente_id','22_cargar_dwa.sql'),
-('DWA_FACT_VENTAS','empleado_sk','DWA_DIM_EMPLEADO','empleado_sk','por DWA_DIM_PEDIDO.empleado_id','22_cargar_dwa.sql'),
-('DWA_FACT_VENTAS','transportista_sk','DWA_DIM_TRANSPORTISTA','transportista_sk','por DWA_DIM_PEDIDO.transportista_id','22_cargar_dwa.sql'),
-('DWA_FACT_VENTAS','pais_envio_sk','DWA_DIM_PEDIDO','pais_envio_sk','directo','22_cargar_dwa.sql'),
-('DWA_FACT_VENTAS','fecha_pedido_sk','DWA_DIM_PEDIDO','fecha_pedido','fecha_sk(); 0 = desconocida','22_cargar_dwa.sql'),
-('DWA_FACT_VENTAS','fecha_envio_sk','DWA_DIM_PEDIDO','fecha_envio','fecha_sk(); 0 = no enviado','22_cargar_dwa.sql'),
+('DWA_FACT_VENTAS','cliente_sk','DWA_FACT_PEDIDOS','cliente_sk','copiado del pedido','22_cargar_dwa.sql'),
+('DWA_FACT_VENTAS','empleado_sk','DWA_FACT_PEDIDOS','empleado_sk','copiado del pedido','22_cargar_dwa.sql'),
+('DWA_FACT_VENTAS','transportista_sk','DWA_FACT_PEDIDOS','transportista_sk','copiado del pedido','22_cargar_dwa.sql'),
+('DWA_FACT_VENTAS','destino_sk','DWA_FACT_PEDIDOS','destino_sk','copiado del pedido','22_cargar_dwa.sql'),
+('DWA_FACT_VENTAS','pais_envio_sk','DWA_FACT_PEDIDOS','pais_envio_sk','copiado del pedido','22_cargar_dwa.sql'),
+('DWA_FACT_VENTAS','fecha_pedido_sk','DWA_FACT_PEDIDOS','fecha_pedido_sk','copiado del pedido','22_cargar_dwa.sql'),
+('DWA_FACT_VENTAS','fecha_envio_sk','DWA_FACT_PEDIDOS','fecha_envio_sk','copiado del pedido','22_cargar_dwa.sql'),
 ('DWA_FACT_VENTAS','precio_unitario','TMP_ORDER_DETAILS','unitPrice','directo','22_cargar_dwa.sql'),
 ('DWA_FACT_VENTAS','cantidad','TMP_ORDER_DETAILS','quantity','directo','22_cargar_dwa.sql'),
 ('DWA_FACT_VENTAS','descuento','TMP_ORDER_DETAILS','discount','directo','22_cargar_dwa.sql'),
 ('DWA_FACT_VENTAS','importe_bruto','DWA_FACT_VENTAS','precio_unitario','precio_unitario × cantidad','23_enriquecer.sql'),
 ('DWA_FACT_VENTAS','importe_neto','DWA_FACT_VENTAS','precio_unitario','precio_unitario × cantidad × (1 − descuento)','23_enriquecer.sql'),
 ('DWA_FACT_VENTAS','flete_asignado','DWA_FACT_PEDIDOS','flete','flete × importe_bruto de la línea / importe_bruto del pedido','23_enriquecer.sql'),
-('DWA_FACT_VENTAS','dias_entrega','DWA_DIM_PEDIDO','fecha_envio','fecha_envio − fecha_pedido en días','23_enriquecer.sql'),
-('DWA_FACT_VENTAS','entrega_tardia','DWA_DIM_PEDIDO','fecha_requerida','fecha_envio > fecha_requerida','23_enriquecer.sql');
+('DWA_FACT_VENTAS','dias_entrega','DWA_FACT_PEDIDOS','dias_entrega','copiado del pedido','23_enriquecer.sql'),
+('DWA_FACT_VENTAS','entrega_tardia','DWA_FACT_PEDIDOS','entrega_tardia','copiado del pedido','23_enriquecer.sql');

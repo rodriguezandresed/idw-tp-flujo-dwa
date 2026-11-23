@@ -1,16 +1,19 @@
 -- Etapa: 2 · Ingeniería (paso 6) y 3 · Actualización (paso 9f)
--- Descripción: Versiona en DWM_VERSIONES cada fila de dimensión dada de alta, modificada o dada de baja en la ingesta en curso: cierra la versión anterior (ingesta y momento hasta) y abre la nueva con la fila completa.
+-- Descripción: Versiona en DWM_VERSIONES cada fila de dimensión y cada pedido dados de alta, modificados o dados de baja en la ingesta en curso: cierra la versión anterior (ingesta y momento hasta) y abre la nueva con la fila completa.
 
--- Todas las dimensiones con clave de negocio, como (entidad, clave, fila JSON). DWA_DIM_TIEMPO
--- no se versiona: es un calendario fijo. La fila se lee completa en cada ingesta, así las
--- columnas agregadas después (score, world-data) entran en la versión siguiente.
+-- Las dimensiones y el hecho de pedidos (la cabecera del pedido cambia entre ingestas), como
+-- (entidad, clave, fila JSON). DWA_DIM_TIEMPO no se versiona: es un calendario fijo. El
+-- destino tampoco cambia (otra dirección es otro destino), pero se versiona su alta. La fila
+-- se lee completa en cada ingesta, así las columnas agregadas después (score, world-data)
+-- entran en la versión siguiente.
 CREATE OR REPLACE VIEW V_FILAS_DIM AS
           SELECT 'DWA_DIM_PAIS' AS entidad, pais AS clave, to_json(d) AS fila, ingesta_alta, ingesta_modif, true AS activo FROM DWA_DIM_PAIS d
 UNION ALL SELECT 'DWA_DIM_TRANSPORTISTA', CAST(transportista_id AS VARCHAR), to_json(d), ingesta_alta, ingesta_modif, activo FROM DWA_DIM_TRANSPORTISTA d
 UNION ALL SELECT 'DWA_DIM_EMPLEADO', CAST(empleado_id AS VARCHAR), to_json(d), ingesta_alta, ingesta_modif, activo FROM DWA_DIM_EMPLEADO d
 UNION ALL SELECT 'DWA_DIM_PRODUCTO', CAST(producto_id AS VARCHAR), to_json(d), ingesta_alta, ingesta_modif, activo FROM DWA_DIM_PRODUCTO d
 UNION ALL SELECT 'DWA_DIM_CLIENTE', cliente_id, to_json(d), ingesta_alta, ingesta_modif, activo FROM DWA_DIM_CLIENTE d
-UNION ALL SELECT 'DWA_DIM_PEDIDO', CAST(pedido_id AS VARCHAR), to_json(d), ingesta_alta, ingesta_modif, activo FROM DWA_DIM_PEDIDO d;
+UNION ALL SELECT 'DWA_DIM_DESTINO', CAST(destino_sk AS VARCHAR), to_json(d), ingesta_alta, ingesta_modif, true FROM DWA_DIM_DESTINO d
+UNION ALL SELECT 'DWA_FACT_PEDIDOS', CAST(pedido_id AS VARCHAR), to_json(d), ingesta_alta, ingesta_modif, activo FROM DWA_FACT_PEDIDOS d;
 
 -- Filas que cambian de versión: sin versión todavía (alta) o tocadas por esta ingesta
 -- (modificación o baja) y con una versión vigente de una ingesta anterior.
@@ -46,5 +49,5 @@ DROP TABLE nuevas;
 DROP VIEW cambios;
 
 INSERT INTO MET_DESCRIPCIONES
-SELECT * FROM (VALUES ('V_FILAS_DIM','*','Memoria','Cada fila de dimensión como (entidad, clave, fila JSON), base del versionado de DWM_VERSIONES')) t
+SELECT * FROM (VALUES ('V_FILAS_DIM','*','Memoria','Cada fila de dimensión y cada pedido como (entidad, clave, fila JSON), base del versionado de DWM_VERSIONES')) t
 WHERE NOT EXISTS (SELECT 1 FROM MET_DESCRIPCIONES WHERE tabla = 'V_FILAS_DIM');
