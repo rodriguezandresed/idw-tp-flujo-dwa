@@ -1,5 +1,25 @@
 -- Etapa: 1 · Adquisición (pasos 3d y 3e)
--- Descripción: Valida cada campo de las TXT_ (formato, nulos, dominio, clave primaria, referencias) y persiste el resultado "antes" de corregir en DQM_CONTROLES y DQM_ERRORES.
+-- Descripción: Valida cada campo de las TXT_ (formato, nulos, dominio, texto, completitud recuperable, clave primaria, referencias) y persiste el resultado "antes" de corregir en DQM_CONTROLES y DQM_ERRORES.
+
+-- Ubicación de cada fila con región (clientes, proveedores, empleados y envíos): permite
+-- detectar una región faltante que otra fila de la misma ciudad y país sí trae.
+CREATE OR REPLACE VIEW V_UBICACION AS
+WITH u AS (
+              SELECT 'customers' AS tabla, fila, 'region' AS campo, region AS valor, city AS ciudad, country AS pais FROM TXT_CUSTOMERS
+    UNION ALL SELECT 'suppliers', fila, 'region', region, city, country FROM TXT_SUPPLIERS
+    UNION ALL SELECT 'employees', fila, 'region', region, city, country FROM TXT_EMPLOYEES
+    UNION ALL SELECT 'orders', fila, 'shipRegion', shipRegion, shipCity, shipCountry FROM TXT_ORDERS
+)
+SELECT tabla, fila, campo, valor,
+       CASE WHEN trim(valor) IN ('', 'NULL') THEN NULL ELSE trim(valor) END AS region,
+       trim(ciudad) AS ciudad, trim(pais) AS pais
+FROM u;
+
+-- Región única de cada (ciudad, país) entre las filas que la traen.
+CREATE OR REPLACE VIEW V_REGION_CIUDAD AS
+SELECT ciudad, pais, min(region) AS region
+FROM V_UBICACION WHERE region IS NOT NULL
+GROUP BY ciudad, pais HAVING count(DISTINCT region) = 1;
 
 -- Errores vigentes sobre las TXT_. Vista viva: 14_revalidar_decidir.sql la vuelve a leer después de corregir.
 CREATE OR REPLACE VIEW V_ERRORES AS
@@ -27,7 +47,8 @@ WHERE valor_limpio IS NOT NULL AND (
     OR (dominio = 'POSITIVO'    AND numero <= 0)
     OR (dominio = 'NO_NEGATIVO' AND numero < 0)
     OR (dominio = 'BOOL01'      AND valor_limpio NOT IN ('0', '1'))
-    OR (dominio = 'SCORE_1_5'   AND (numero IS NULL OR numero NOT IN (1, 2, 3, 4, 5))))
+    OR (dominio = 'SCORE_1_5'   AND (numero IS NULL OR numero NOT IN (1, 2, 3, 4, 5)))
+    OR (dominio = 'CIUDAD'      AND regexp_matches(valor_limpio, '^[0-9]')))
 UNION ALL
 -- Código postal de 5 dígitos según el país de la misma fila (el país se lee ya estandarizado)
 SELECT cp.tabla, cp.fila, cp.campo, cp.valor, 'DOMINIO', 'CP5'
@@ -43,6 +64,16 @@ UNION ALL
 SELECT tabla, fila, campo, valor, 'TEXTO', 'sin caracteres corruptos'
 FROM V_TXT_TIPADO
 WHERE tipo = 'VARCHAR' AND valor_limpio LIKE '%' || chr(65533) || '%'
+UNION ALL
+-- Espacios dobles dentro del texto (la exportación de origen los dejó en direcciones y nombres)
+SELECT tabla, fila, campo, valor, 'TEXTO', 'sin espacios dobles'
+FROM V_TXT_TIPADO
+WHERE tipo = 'VARCHAR' AND valor_limpio LIKE '%  %'
+UNION ALL
+-- Región faltante que se puede recuperar: otra fila de la misma ciudad y país la trae
+SELECT u.tabla, u.fila, u.campo, u.valor, 'COMPLETITUD', 'región recuperable por ciudad'
+FROM V_UBICACION u JOIN V_REGION_CIUDAD r USING (ciudad, pais)
+WHERE u.region IS NULL
 UNION ALL
 -- Clave primaria duplicada (paso 3e): se marcan todas las filas de la clave repetida
 SELECT k.tabla, k.fila, k.campos_pk, k.clave, 'PK', 'clave única'
@@ -82,6 +113,12 @@ WITH aplicables AS (
     SELECT tabla, campo, 'TEXTO', 'sin caracteres corruptos', count(*)
     FROM V_TXT_TIPADO WHERE tipo = 'VARCHAR' GROUP BY tabla, campo
     UNION ALL
+    SELECT tabla, campo, 'TEXTO', 'sin espacios dobles', count(*)
+    FROM V_TXT_TIPADO WHERE tipo = 'VARCHAR' GROUP BY tabla, campo
+    UNION ALL
+    SELECT tabla, campo, 'COMPLETITUD', 'región recuperable por ciudad', count(*)
+    FROM V_UBICACION GROUP BY tabla, campo
+    UNION ALL
     SELECT tabla, campo, 'RI_TXT', max(ref_tabla || '.' || ref_campo), count(*)
     FROM V_TXT_TIPADO WHERE ref_tabla IS NOT NULL GROUP BY tabla, campo
     UNION ALL
@@ -89,7 +126,7 @@ WITH aplicables AS (
     FROM V_TXT_TIPADO WHERE es_pk GROUP BY tabla
 ),
 errores AS (
-    SELECT tabla, CASE WHEN tipo_control = 'PK' THEN '*' ELSE campo END AS campo, tipo_control,
+    SELECT tabla, CASE WHEN tipo_control = 'PK' THEN '*' ELSE campo END AS campo, tipo_control, regla,
            count(*) AS errores
     FROM V_ERRORES GROUP BY ALL
 )
@@ -97,7 +134,8 @@ SELECT a.tabla, a.campo, a.tipo_control, a.regla, a.evaluadas,
        coalesce(e.errores, 0) AS errores,
        round(100.0 * coalesce(e.errores, 0) / a.evaluadas, 2) AS pct_error
 FROM aplicables a
-LEFT JOIN errores e ON e.tabla = a.tabla AND lower(e.campo) = lower(a.campo) AND e.tipo_control = a.tipo_control;
+LEFT JOIN errores e ON e.tabla = a.tabla AND lower(e.campo) = lower(a.campo) AND e.tipo_control = a.tipo_control
+                    AND (e.tipo_control = 'PK' OR e.regla = a.regla);
 
 INSERT INTO DQM_ERRORES (ingesta, momento, tabla, fila, campo, valor, tipo_control, regla)
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'antes', tabla, fila, campo, valor, tipo_control, regla
@@ -109,6 +147,8 @@ FROM V_CONTROLES;
 
 INSERT INTO MET_DESCRIPCIONES
 SELECT * FROM (VALUES
-    ('V_ERRORES','*','DQM','Errores vigentes sobre las TXT_ por formato, nulo, dominio, PK y referencia'),
+    ('V_ERRORES','*','DQM','Errores vigentes sobre las TXT_ por formato, nulo, dominio, texto, completitud, PK y referencia'),
+    ('V_UBICACION','*','DQM','Ciudad, país y región de cada fila de clientes, proveedores, empleados y envíos'),
+    ('V_REGION_CIUDAD','*','DQM','Región única de cada ciudad y país, para recuperar regiones faltantes'),
     ('V_CONTROLES','*','DQM','Controles aplicables por campo con sus errores vigentes')) t(a, b, c, d)
 WHERE NOT EXISTS (SELECT 1 FROM MET_DESCRIPCIONES m WHERE m.tabla = t.a AND m.campo = t.b);

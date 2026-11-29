@@ -39,7 +39,7 @@ CREATE TABLE MET_DESCRIPCIONES (
 
 -- Reglas de validación por campo de origen (tabla = nombre del CSV, sin prefijo).
 --   tipo:        tipo destino en TMP (INTEGER, DECIMAL, TIMESTAMP, VARCHAR, BLOB, NUMERO_FMT)
---   dominio:     PAIS | CP5 | RANGO_0_1 | POSITIVO | NO_NEGATIVO | BOOL01 | SCORE_1_5
+--   dominio:     PAIS | CP5 | RANGO_0_1 | POSITIVO | NO_NEGATIVO | BOOL01 | SCORE_1_5 | CIUDAD (no empieza con dígitos)
 --   campo_pais:  para CP5, campo de la misma fila que dice el país
 CREATE TABLE MET_FORMATO (
     tabla           VARCHAR,
@@ -66,7 +66,7 @@ INSERT INTO MET_FORMATO VALUES
 ('customers','contactName','VARCHAR',true,false,NULL,NULL,NULL,NULL),
 ('customers','contactTitle','VARCHAR',true,false,NULL,NULL,NULL,NULL),
 ('customers','address','VARCHAR',true,false,NULL,NULL,NULL,NULL),
-('customers','city','VARCHAR',true,false,NULL,NULL,NULL,NULL),
+('customers','city','VARCHAR',true,false,NULL,NULL,'CIUDAD',NULL),
 ('customers','region','VARCHAR',true,false,NULL,NULL,NULL,NULL),
 ('customers','postalCode','VARCHAR',true,false,NULL,NULL,'CP5','country'),
 ('customers','country','VARCHAR',false,false,NULL,NULL,'PAIS',NULL),
@@ -278,7 +278,7 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('MET_FORMATO','es_pk','Metadata','El campo integra la clave primaria'),
 ('MET_FORMATO','ref_tabla','Metadata','Tabla referida por la clave foránea'),
 ('MET_FORMATO','ref_campo','Metadata','Campo referido por la clave foránea'),
-('MET_FORMATO','dominio','Metadata','Regla de dominio (PAIS, CP5, RANGO_0_1, POSITIVO, NO_NEGATIVO, BOOL01, SCORE_1_5)'),
+('MET_FORMATO','dominio','Metadata','Regla de dominio (PAIS, CP5, RANGO_0_1, POSITIVO, NO_NEGATIVO, BOOL01, SCORE_1_5, CIUDAD)'),
 ('MET_FORMATO','campo_pais','Metadata','Para CP5, campo de la misma fila con el país'),
 ('MET_PAISES','pais_origen','Metadata','Nombre del país en la fuente'),
 ('MET_PAISES','pais_estandar','Metadata','Nombre estándar en el DWA'),

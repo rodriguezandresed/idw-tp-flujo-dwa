@@ -154,6 +154,20 @@ CREATE OR REPLACE TEMP VIEW o_cliente AS
 SELECT cliente_id AS k, empresa, contacto, cargo_contacto, direccion, ciudad, region, codigo_postal, pais, telefono
 FROM DWA_DIM_CLIENTE;
 
+-- Aviso de coherencia: la novedad cambia la ciudad pero conserva el código postal (ALFKI y
+-- ANATR en la Ingesta2). No hay otra fuente para decidir cuál es el dato correcto: la novedad
+-- manda y la incoherencia queda informada. No bloquea.
+INSERT INTO DQM_ERRORES (ingesta, momento, tabla, fila, campo, valor, tipo_control, regla)
+SELECT ctx(), 'aviso', 'customers', NULL, 'city', s.k, 'COHERENCIA',
+       'cambia la ciudad (' || o.ciudad || ' → ' || s.ciudad || ') y conserva el código postal ' || s.codigo_postal
+FROM s_cliente s JOIN o_cliente o USING (k)
+WHERE s.ciudad IS DISTINCT FROM o.ciudad AND s.codigo_postal IS NOT DISTINCT FROM o.codigo_postal;
+INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
+SELECT ctx(), 'aviso', 'customers', 'city', 'COHERENCIA', 'ciudad nueva con el mismo código postal',
+       count(*), count(*) FILTER (WHERE s.ciudad IS DISTINCT FROM o.ciudad AND s.codigo_postal IS NOT DISTINCT FROM o.codigo_postal),
+       round(100.0 * count(*) FILTER (WHERE s.ciudad IS DISTINCT FROM o.ciudad AND s.codigo_postal IS NOT DISTINCT FROM o.codigo_postal) / count(*), 2)
+FROM s_cliente s JOIN o_cliente o USING (k) HAVING count(*) > 0;
+
 INSERT INTO DWM_HISTORIA (entidad, clave, campo, valor_anterior, valor_nuevo, ingesta)
 SELECT 'DWA_DIM_CLIENTE', k, campo, valor_anterior, valor_nuevo, ctx() FROM dif('s_cliente', 'o_cliente');
 UPDATE DWA_DIM_CLIENTE d
@@ -278,6 +292,17 @@ WHERE s.k NOT IN (SELECT k FROM o_venta);
 
 INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
 SELECT * FROM huella('TMP_ORDER_DETAILS', 'DWA_FACT_VENTAS', 's_venta');
+-- Una línea cuyo pedido o producto no está en el DWA no entra al hecho: queda rechazada y
+-- registrada, en lugar de perderse en el JOIN (con estos datos son 0).
+INSERT INTO DQM_ERRORES (ingesta, momento, tabla, fila, campo, valor, tipo_control, regla)
+SELECT ctx(), 'despues', 'order_details', NULL, 'orderID|productID', s.k, 'RI_INTEGRACION', 'pedido y producto en el DWA'
+FROM s_venta s
+WHERE s.k NOT IN (SELECT CAST(f.pedido_id AS VARCHAR) || '|' || CAST(p.producto_id AS VARCHAR)
+                  FROM DWA_FACT_VENTAS f JOIN DWA_DIM_PRODUCTO p USING (producto_sk));
+UPDATE DQM_PROCESOS
+SET filas_rechazadas = (SELECT count(*) FROM DQM_ERRORES WHERE ingesta = ctx() AND tabla = 'order_details'
+                        AND tipo_control = 'RI_INTEGRACION' AND momento = 'despues')
+WHERE ingesta = ctx() AND destino = 'DWA_FACT_VENTAS' AND accion = 'ALTA';
 -- Las claves de la cabecera se copian del hecho de pedidos a todas sus líneas, así un
 -- pedido modificado (otro cliente, otra fecha, otro destino) arrastra a sus líneas (paso 9g).
 UPDATE DWA_FACT_VENTAS f

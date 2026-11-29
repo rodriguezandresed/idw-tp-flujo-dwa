@@ -70,6 +70,31 @@ SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'despues', 'orders', 'orderID', 'COMP
        round(100.0 * count(*) FILTER (WHERE orderID NOT IN (SELECT orderID FROM TMP_ORDER_DETAILS)) / count(*), 2)
 FROM TMP_ORDERS HAVING count(*) > 0;
 
+-- Aviso: pedido sin líneas cuya cabecera (cliente, vendedor, transportista, flete y envío)
+-- copia la de otro pedido con líneas. En la Ingesta1 son 11078 a 11080, copias de 11075 a
+-- 11077: se cargan (D9) y la Ingesta2 los reemplaza. Informativo, no bloquea.
+CREATE OR REPLACE TEMP VIEW copias AS
+SELECT s.orderID AS pedido, min(o.orderID) AS original
+FROM TMP_ORDERS s
+JOIN TMP_ORDERS o ON o.orderID <> s.orderID
+ AND o.customerID IS NOT DISTINCT FROM s.customerID AND o.employeeID IS NOT DISTINCT FROM s.employeeID
+ AND o.shipVia IS NOT DISTINCT FROM s.shipVia AND o.freight IS NOT DISTINCT FROM s.freight
+ AND o.shipName IS NOT DISTINCT FROM s.shipName AND o.shipAddress IS NOT DISTINCT FROM s.shipAddress
+WHERE s.orderID NOT IN (SELECT orderID FROM TMP_ORDER_DETAILS)
+  AND o.orderID IN (SELECT orderID FROM TMP_ORDER_DETAILS)
+GROUP BY s.orderID;
+
+INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'aviso', 'orders', 'orderID', 'COMPARACION',
+       'cabecera copiada de otro pedido, sin líneas', count(*), (SELECT count(*) FROM copias),
+       round(100.0 * (SELECT count(*) FROM copias) / count(*), 2)
+FROM TMP_ORDERS HAVING count(*) > 0;
+INSERT INTO DQM_ERRORES (ingesta, momento, tabla, fila, campo, valor, tipo_control, regla)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'aviso', 'orders', NULL, 'orderID',
+       CAST(pedido AS VARCHAR) || ' = ' || CAST(original AS VARCHAR), 'COMPARACION', 'cabecera copiada de otro pedido, sin líneas'
+FROM copias;
+DROP VIEW copias;
+
 -- Decisión de integración por tabla con datos:
 --   pct_ri_ok              >= 99  % de referencias que existen
 --   pct_filas_rechazadas   <= 5   % de filas que no pasaron a TMP_ por error residual

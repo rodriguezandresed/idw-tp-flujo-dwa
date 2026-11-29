@@ -138,16 +138,40 @@ def _():
                 ("orders", "requiredDate", "FORMATO", 3),
                 ("customers", "country", "DOMINIO", 2),
                 ("customers", "postalCode", "DOMINIO", 8),
-                ("orders", "shipPostalCode", "DOMINIO", 66)}
+                ("orders", "shipPostalCode", "DOMINIO", 66),
+                ("customers", "city", "DOMINIO", 1),
+                ("customers", "companyName", "TEXTO", 1),
+                ("customers", "address", "TEXTO", 3),
+                ("employees", "notes", "TEXTO", 8),
+                ("orders", "shipAddress", "TEXTO", 28),
+                ("products", "quantityPerUnit", "TEXTO", 1),
+                ("suppliers", "region", "COMPLETITUD", 1)}
     assert got == esperado, got ^ esperado
 
 
 @test("T1.4b", "Cada error tiene su corrección registrada y la revalidación da 0")
 def _():
-    assert v("select count(*) from DQM_CORRECCIONES where ingesta = 1") == 82
+    assert v("select count(*) from DQM_CORRECCIONES where ingesta = 1") == 82 + 2 + 41 + 1
     assert v("""select count(*) from DQM_CORRECCIONES
                 where regla is null or valor_anterior is null""") == 0
     assert v("select count(*) from DQM_ERRORES where ingesta = 1 and momento = 'despues'") == 0
+
+
+@test("T1.10", "Recuperación desde otros datos: dirección de QUEDE, espacios dobles y región por ciudad")
+def _():
+    assert q("select direccion, ciudad from DWA_DIM_CLIENTE where cliente_id = 'QUEDE'") == \
+        [("Rua da Panificadora 12", "Rio de Janeiro")]
+    assert set(q("""select campo, regla from DQM_CORRECCIONES
+                    where tabla = 'customers' and clave = 'QUEDE'""")) == \
+        {("city", "DIRECCION_POR_ENVIO"), ("address", "DIRECCION_POR_ENVIO")}
+    for t, cols in [("DWA_DIM_CLIENTE", ["empresa", "direccion"]), ("DWA_DIM_DESTINO", ["nombre_envio", "direccion_envio"]),
+                    ("DWA_DIM_PRODUCTO", ["cantidad_por_unidad", "nombre"])]:
+        for c in cols:
+            assert v(f"select count(*) from {t} where {c} like '%  %'") == 0, (t, c)
+    assert v("select empresa from DWA_DIM_CLIENTE where cliente_id = 'WOLZA'") == "Wolski Zajazd"
+    assert v("select count(*) from DQM_CORRECCIONES where regla = 'ESPACIOS_DOBLES'") == 41
+    assert q("""select clave, valor_nuevo from DQM_CORRECCIONES
+                where regla = 'REGION_POR_CIUDAD'""") == [("10", "SP")]
 
 
 @test("T1.5", "Validación de PK: 0 duplicados en las 11 tablas")
@@ -538,6 +562,17 @@ def _():
     assert v("""select count(*) from DWA_DIM_PRODUCTO where clase_abc <> case
                 when participacion_acum <= 0.80 then 'A' when participacion_acum <= 0.95 then 'B' else 'C' end""") == 0
     assert v("select count(*) from DP01_VENTAS_CLIENTE_PAIS where segmento_rfm is null") == 0
+
+
+@test("T3.15", "Avisos del DQM: cabeceras copiadas, novedades incoherentes y líneas sin pedido")
+def _():
+    assert set(q("""select ingesta, valor from DQM_ERRORES where momento = 'aviso'
+                    and regla = 'cabecera copiada de otro pedido, sin líneas'""")) == \
+        {(1, "11078 = 11075"), (1, "11079 = 11076"), (1, "11080 = 11077")}
+    assert {r[0] for r in q("""select valor from DQM_ERRORES where ingesta = 2 and momento = 'aviso'
+                               and tipo_control = 'COHERENCIA'""")} == {"ALFKI", "ANATR"}
+    assert v("""select sum(filas_rechazadas) from DQM_PROCESOS
+                where destino = 'DWA_FACT_VENTAS' and accion = 'ALTA'""") == 0
 
 
 # ---------------------------------------------------------------- T4

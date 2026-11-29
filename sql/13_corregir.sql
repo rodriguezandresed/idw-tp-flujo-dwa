@@ -1,5 +1,5 @@
 -- Etapa: 1 · Adquisición (pasos 3d y 9e, recomendación 19)
--- Descripción: Corrige en las TXT_ los errores con regla documentada (fecha centinela, sinónimo de país, cero perdido del código postal, cliente identificable por los datos de envío) y registra cada corrección en DQM_CORRECCIONES.
+-- Descripción: Corrige en las TXT_ los errores con regla documentada (fecha centinela, sinónimo de país, cero perdido del código postal, cliente identificable por los datos de envío, dirección corrida recuperable desde los pedidos, espacios dobles, región recuperable por ciudad) y registra cada corrección en DQM_CORRECCIONES.
 
 -- Clave de negocio de cada fila, para que la corrección sea legible.
 CREATE OR REPLACE VIEW V_CLAVE_FILA AS
@@ -44,6 +44,43 @@ WHERE e.tipo_control = 'RI_TXT' AND e.tabla = 'orders' AND e.campo = 'customerID
 GROUP BY e.tabla, e.fila, k.clave, e.campo, e.valor
 HAVING count(DISTINCT c.cliente_id) = 1;
 
+-- R5 · DIRECCION_POR_ENVIO. Ciudad que empieza con dígitos: la exportación quitó una coma de
+-- la dirección ("Rua da Panificadora, 12") y el número pasó a la ciudad. Si todos los pedidos
+-- del cliente envían a una misma dirección y ciudad, se toman de ahí (dirección y ciudad).
+INSERT INTO DQM_CORRECCIONES (ingesta, tabla, fila, clave, campo, regla, valor_anterior, valor_nuevo, evidencia)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'customers', x.fila, k.clave, v.campo, 'DIRECCION_POR_ENVIO',
+       CASE v.campo WHEN 'city' THEN x.ciudad ELSE x.direccion END,
+       CASE v.campo WHEN 'city' THEN x.ciudad_envio ELSE x.direccion_envio END,
+       x.pedidos || ' pedidos del cliente envían a ' || x.direccion_envio || ', ' || x.ciudad_envio
+FROM (SELECT e.fila, cu.address AS direccion, cu.city AS ciudad, min(trim(o.shipAddress)) AS direccion_envio,
+             min(trim(o.shipCity)) AS ciudad_envio, count(*) AS pedidos
+      FROM V_ERRORES e
+      JOIN TXT_CUSTOMERS cu ON cu.fila = e.fila
+      JOIN TXT_ORDERS o ON o.customerID = cu.customerID
+      WHERE e.tabla = 'customers' AND e.campo = 'city' AND e.regla = 'CIUDAD'
+      GROUP BY e.fila, cu.address, cu.city
+      HAVING count(DISTINCT trim(o.shipAddress)) = 1 AND count(DISTINCT trim(o.shipCity)) = 1) x
+CROSS JOIN (VALUES ('city'), ('address')) v(campo)
+LEFT JOIN V_CLAVE_FILA k ON k.tabla = 'customers' AND k.fila = x.fila;
+
+-- R6 · ESPACIOS_DOBLES. Espacios repetidos dentro de un texto: se dejan en uno.
+INSERT INTO DQM_CORRECCIONES (ingesta, tabla, fila, clave, campo, regla, valor_anterior, valor_nuevo, evidencia)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), e.tabla, e.fila, k.clave, e.campo, 'ESPACIOS_DOBLES', e.valor,
+       regexp_replace(trim(e.valor), ' {2,}', ' ', 'g'), 'espacios repetidos dentro del texto'
+FROM V_ERRORES e LEFT JOIN V_CLAVE_FILA k USING (tabla, fila)
+WHERE e.tipo_control = 'TEXTO' AND e.regla = 'sin espacios dobles';
+
+-- R7 · REGION_POR_CIUDAD. Región faltante en una fila cuya ciudad y país tienen una única
+-- región en las demás filas (clientes, proveedores, empleados, envíos).
+INSERT INTO DQM_CORRECCIONES (ingesta, tabla, fila, clave, campo, regla, valor_anterior, valor_nuevo, evidencia)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), e.tabla, e.fila, k.clave, e.campo, 'REGION_POR_CIUDAD', e.valor, r.region,
+       'las demás filas de ' || u.ciudad || ' (' || u.pais || ') tienen región ' || r.region
+FROM V_ERRORES e
+JOIN V_UBICACION u ON u.tabla = e.tabla AND u.fila = e.fila
+JOIN V_REGION_CIUDAD r ON r.ciudad = u.ciudad AND r.pais = u.pais
+LEFT JOIN V_CLAVE_FILA k ON k.tabla = e.tabla AND k.fila = e.fila
+WHERE e.tipo_control = 'COMPLETITUD';
+
 -- Aplicación: cada campo corregible toma el valor nuevo de su corrección de esta ingesta.
 CREATE OR REPLACE TEMP VIEW c AS
 SELECT * FROM DQM_CORRECCIONES WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO);
@@ -56,6 +93,20 @@ UPDATE TXT_ORDERS t SET shipPostalCode = c.valor_nuevo FROM c WHERE c.tabla = 'o
 UPDATE TXT_ORDERS t SET customerID = c.valor_nuevo FROM c WHERE c.tabla = 'orders' AND c.campo = 'customerID' AND c.fila = t.fila;
 UPDATE TXT_CUSTOMERS t SET country = c.valor_nuevo FROM c WHERE c.tabla = 'customers' AND c.campo = 'country' AND c.fila = t.fila;
 UPDATE TXT_CUSTOMERS t SET postalCode = c.valor_nuevo FROM c WHERE c.tabla = 'customers' AND c.campo = 'postalCode' AND c.fila = t.fila;
+UPDATE TXT_CUSTOMERS t SET companyName = c.valor_nuevo FROM c WHERE c.tabla = 'customers' AND c.campo = 'companyName' AND c.fila = t.fila;
+UPDATE TXT_CUSTOMERS t SET address = c.valor_nuevo FROM c WHERE c.tabla = 'customers' AND c.campo = 'address' AND c.fila = t.fila;
+UPDATE TXT_CUSTOMERS t SET city = c.valor_nuevo FROM c WHERE c.tabla = 'customers' AND c.campo = 'city' AND c.fila = t.fila;
+UPDATE TXT_CUSTOMERS t SET region = c.valor_nuevo FROM c WHERE c.tabla = 'customers' AND c.campo = 'region' AND c.fila = t.fila;
+UPDATE TXT_ORDERS t SET shipName = c.valor_nuevo FROM c WHERE c.tabla = 'orders' AND c.campo = 'shipName' AND c.fila = t.fila;
+UPDATE TXT_ORDERS t SET shipAddress = c.valor_nuevo FROM c WHERE c.tabla = 'orders' AND c.campo = 'shipAddress' AND c.fila = t.fila;
+UPDATE TXT_ORDERS t SET shipRegion = c.valor_nuevo FROM c WHERE c.tabla = 'orders' AND c.campo = 'shipRegion' AND c.fila = t.fila;
+UPDATE TXT_SUPPLIERS t SET companyName = c.valor_nuevo FROM c WHERE c.tabla = 'suppliers' AND c.campo = 'companyName' AND c.fila = t.fila;
+UPDATE TXT_SUPPLIERS t SET address = c.valor_nuevo FROM c WHERE c.tabla = 'suppliers' AND c.campo = 'address' AND c.fila = t.fila;
+UPDATE TXT_SUPPLIERS t SET region = c.valor_nuevo FROM c WHERE c.tabla = 'suppliers' AND c.campo = 'region' AND c.fila = t.fila;
+UPDATE TXT_EMPLOYEES t SET region = c.valor_nuevo FROM c WHERE c.tabla = 'employees' AND c.campo = 'region' AND c.fila = t.fila;
+UPDATE TXT_EMPLOYEES t SET notes = c.valor_nuevo FROM c WHERE c.tabla = 'employees' AND c.campo = 'notes' AND c.fila = t.fila;
+UPDATE TXT_PRODUCTS t SET productName = c.valor_nuevo FROM c WHERE c.tabla = 'products' AND c.campo = 'productName' AND c.fila = t.fila;
+UPDATE TXT_PRODUCTS t SET quantityPerUnit = c.valor_nuevo FROM c WHERE c.tabla = 'products' AND c.campo = 'quantityPerUnit' AND c.fila = t.fila;
 UPDATE TXT_SUPPLIERS t SET country = c.valor_nuevo FROM c WHERE c.tabla = 'suppliers' AND c.campo = 'country' AND c.fila = t.fila;
 UPDATE TXT_SUPPLIERS t SET postalCode = c.valor_nuevo FROM c WHERE c.tabla = 'suppliers' AND c.campo = 'postalCode' AND c.fila = t.fila;
 UPDATE TXT_EMPLOYEES t SET country = c.valor_nuevo FROM c WHERE c.tabla = 'employees' AND c.campo = 'country' AND c.fila = t.fila;
