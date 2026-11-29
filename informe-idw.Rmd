@@ -24,7 +24,7 @@ header-includes:
   - \posttitle{\par\end{center}\vspace{0.5em}}
   - \usepackage{fancyhdr}
   - \setlength{\headheight}{14.5pt}
-  - \addtolength{\footskip}{2mm}
+  - \addtolength{\footskip}{3mm}
   - \addto\captionsspanish{\renewcommand{\tablename}{Tabla}}
   - \renewcommand\contentsname{\'Indice}
   - \pagestyle{fancy}
