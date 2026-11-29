@@ -15,6 +15,38 @@ SELECT tabla, fila, campo, valor,
        trim(ciudad) AS ciudad, trim(pais) AS pais
 FROM u;
 
+-- plegar(x): texto sin tildes, en minúsculas y solo con letras y dígitos, para comparar
+-- nombres que difieren solo en la escritura.
+CREATE OR REPLACE MACRO plegar(x) AS regexp_replace(lower(strip_accents(coalesce(x, ''))), '[^a-z0-9]', '', 'g');
+CREATE OR REPLACE MACRO limpio(x) AS nullif(regexp_replace(trim(coalesce(x, '')), ' {2,}', ' ', 'g'), 'NULL');
+
+-- Datos de envío unánimes de los pedidos de cada cliente (al menos dos pedidos): si todos
+-- dicen lo mismo, son la referencia para la razón social y la dirección del cliente.
+CREATE OR REPLACE VIEW V_ENVIO_UNANIME AS
+SELECT trim(customerID) AS cliente_id, count(*) AS pedidos,
+       CASE WHEN count(DISTINCT limpio(shipName)) = 1 THEN min(limpio(shipName)) END AS nombre,
+       CASE WHEN count(DISTINCT limpio(shipAddress)) = 1 THEN min(limpio(shipAddress)) END AS direccion,
+       CASE WHEN count(DISTINCT limpio(shipCity)) = 1 THEN min(limpio(shipCity)) END AS ciudad,
+       CASE WHEN count(DISTINCT limpio(shipPostalCode)) = 1 THEN min(limpio(shipPostalCode)) END AS cp
+FROM TXT_ORDERS GROUP BY trim(customerID) HAVING count(*) >= 2;
+
+-- Clientes cuya razón social o dirección no coincide con lo que dicen todos sus pedidos:
+--   empresa: el destinatario unánime difiere en letras (no solo en tildes, mayúsculas o
+--            signos) y los pedidos van a la misma dirección, ciudad y CP del cliente.
+--   dirección: la dirección de envío unánime tiene los mismos caracteres en otro orden y
+--            la ciudad coincide.
+CREATE OR REPLACE VIEW V_COHERENCIA_CLIENTE AS
+SELECT c.fila, 'companyName' AS campo, c.companyName AS valor, e.nombre AS referencia, e.pedidos,
+       'razón social = destinatario de sus pedidos' AS regla
+FROM TXT_CUSTOMERS c JOIN V_ENVIO_UNANIME e ON e.cliente_id = trim(c.customerID)
+WHERE e.nombre IS NOT NULL AND e.direccion = limpio(c.address) AND e.ciudad = limpio(c.city)
+  AND e.cp IS NOT DISTINCT FROM limpio(c.postalCode) AND plegar(c.companyName) <> plegar(e.nombre)
+UNION ALL
+SELECT c.fila, 'address', c.address, e.direccion, e.pedidos, 'dirección = dirección de envío de sus pedidos'
+FROM TXT_CUSTOMERS c JOIN V_ENVIO_UNANIME e ON e.cliente_id = trim(c.customerID)
+WHERE e.direccion IS NOT NULL AND e.ciudad = limpio(c.city) AND e.direccion <> limpio(c.address)
+  AND list_sort(string_split(plegar(c.address), '')) = list_sort(string_split(plegar(e.direccion), ''));
+
 -- Región única de cada (ciudad, país) entre las filas que la traen.
 CREATE OR REPLACE VIEW V_REGION_CIUDAD AS
 SELECT ciudad, pais, min(region) AS region
@@ -70,6 +102,9 @@ SELECT tabla, fila, campo, valor, 'TEXTO', 'sin espacios dobles'
 FROM V_TXT_TIPADO
 WHERE tipo = 'VARCHAR' AND valor_limpio LIKE '%  %'
 UNION ALL
+-- Cliente que no coincide con lo que dicen todos sus pedidos (razón social, dirección)
+SELECT 'customers', fila, campo, valor, 'COHERENCIA', regla FROM V_COHERENCIA_CLIENTE
+UNION ALL
 -- Región faltante que se puede recuperar: otra fila de la misma ciudad y país la trae
 SELECT u.tabla, u.fila, u.campo, u.valor, 'COMPLETITUD', 'región recuperable por ciudad'
 FROM V_UBICACION u JOIN V_REGION_CIUDAD r USING (ciudad, pais)
@@ -119,6 +154,11 @@ WITH aplicables AS (
     SELECT tabla, campo, 'COMPLETITUD', 'región recuperable por ciudad', count(*)
     FROM V_UBICACION GROUP BY tabla, campo
     UNION ALL
+    SELECT 'customers', campo, 'COHERENCIA', regla, (SELECT count(*) FROM TXT_CUSTOMERS)
+    FROM (VALUES ('companyName', 'razón social = destinatario de sus pedidos'),
+                 ('address', 'dirección = dirección de envío de sus pedidos')) r(campo, regla)
+    WHERE (SELECT count(*) FROM TXT_CUSTOMERS) > 0
+    UNION ALL
     SELECT tabla, campo, 'RI_TXT', max(ref_tabla || '.' || ref_campo), count(*)
     FROM V_TXT_TIPADO WHERE ref_tabla IS NOT NULL GROUP BY tabla, campo
     UNION ALL
@@ -149,6 +189,8 @@ INSERT INTO MET_DESCRIPCIONES
 SELECT * FROM (VALUES
     ('V_ERRORES','*','DQM','Errores vigentes sobre las TXT_ por formato, nulo, dominio, texto, completitud, PK y referencia'),
     ('V_UBICACION','*','DQM','Ciudad, país y región de cada fila de clientes, proveedores, empleados y envíos'),
+    ('V_ENVIO_UNANIME','*','DQM','Destinatario, dirección, ciudad y CP de envío cuando todos los pedidos del cliente coinciden'),
+    ('V_COHERENCIA_CLIENTE','*','DQM','Clientes cuya razón social o dirección no coincide con la de todos sus pedidos'),
     ('V_REGION_CIUDAD','*','DQM','Región única de cada ciudad y país, para recuperar regiones faltantes'),
     ('V_CONTROLES','*','DQM','Controles aplicables por campo con sus errores vigentes')) t(a, b, c, d)
 WHERE NOT EXISTS (SELECT 1 FROM MET_DESCRIPCIONES m WHERE m.tabla = t.a AND m.campo = t.b);

@@ -1,5 +1,5 @@
 -- Etapa: 1 · Adquisición (pasos 3d y 9e, recomendación 19)
--- Descripción: Corrige en las TXT_ los errores con regla documentada (fecha centinela, sinónimo de país, cero perdido del código postal, cliente identificable por los datos de envío, dirección corrida recuperable desde los pedidos, espacios dobles, región recuperable por ciudad) y registra cada corrección en DQM_CORRECCIONES.
+-- Descripción: Corrige en las TXT_ los errores con regla documentada (fecha centinela, sinónimo de país, cero perdido del código postal, cliente identificable por los datos de envío, dirección corrida recuperable desde los pedidos, espacios dobles, región recuperable por ciudad, razón social y dirección que no coinciden con todos los pedidos del cliente) y registra cada corrección en DQM_CORRECCIONES.
 
 -- Clave de negocio de cada fila, para que la corrección sea legible.
 CREATE OR REPLACE VIEW V_CLAVE_FILA AS
@@ -80,6 +80,17 @@ JOIN V_UBICACION u ON u.tabla = e.tabla AND u.fila = e.fila
 JOIN V_REGION_CIUDAD r ON r.ciudad = u.ciudad AND r.pais = u.pais
 LEFT JOIN V_CLAVE_FILA k ON k.tabla = e.tabla AND k.fila = e.fila
 WHERE e.tipo_control = 'COMPLETITUD';
+
+-- R8 · EMPRESA_POR_ENVIO y R9 · DIRECCION_PERMUTADA. La razón social o la dirección del
+-- cliente no coincide con lo que dicen todos sus pedidos (V_COHERENCIA_CLIENTE): se toma el
+-- valor de los pedidos ("Blondesddsl" → "Blondel"; "67C Araquil" → "C/ Araquil 67").
+INSERT INTO DQM_CORRECCIONES (ingesta, tabla, fila, clave, campo, regla, valor_anterior, valor_nuevo, evidencia)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'customers', h.fila, k.clave, h.campo,
+       CASE h.campo WHEN 'companyName' THEN 'EMPRESA_POR_ENVIO' ELSE 'DIRECCION_PERMUTADA' END,
+       h.valor, h.referencia,
+       'los ' || h.pedidos || ' pedidos del cliente dicen ' || h.referencia
+FROM V_COHERENCIA_CLIENTE h
+LEFT JOIN V_CLAVE_FILA k ON k.tabla = 'customers' AND k.fila = h.fila;
 
 -- Aplicación: cada campo corregible toma el valor nuevo de su corrección de esta ingesta.
 CREATE OR REPLACE TEMP VIEW c AS

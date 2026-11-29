@@ -145,13 +145,15 @@ def _():
                 ("employees", "notes", "TEXTO", 8),
                 ("orders", "shipAddress", "TEXTO", 28),
                 ("products", "quantityPerUnit", "TEXTO", 1),
-                ("suppliers", "region", "COMPLETITUD", 1)}
+                ("suppliers", "region", "COMPLETITUD", 1),
+                ("customers", "companyName", "COHERENCIA", 1),
+                ("customers", "address", "COHERENCIA", 2)}
     assert got == esperado, got ^ esperado
 
 
 @test("T1.4b", "Cada error tiene su corrección registrada y la revalidación da 0")
 def _():
-    assert v("select count(*) from DQM_CORRECCIONES where ingesta = 1") == 82 + 2 + 41 + 1
+    assert v("select count(*) from DQM_CORRECCIONES where ingesta = 1") == 82 + 2 + 41 + 1 + 3
     assert v("""select count(*) from DQM_CORRECCIONES
                 where regla is null or valor_anterior is null""") == 0
     assert v("select count(*) from DQM_ERRORES where ingesta = 1 and momento = 'despues'") == 0
@@ -172,6 +174,16 @@ def _():
     assert v("select count(*) from DQM_CORRECCIONES where regla = 'ESPACIOS_DOBLES'") == 41
     assert q("""select clave, valor_nuevo from DQM_CORRECCIONES
                 where regla = 'REGION_POR_CIUDAD'""") == [("10", "SP")]
+    assert v("select empresa from DWA_DIM_CLIENTE where cliente_id = 'BLONP'") == "Blondel père et fils"
+    assert dict(q("""select cliente_id, direccion from DWA_DIM_CLIENTE
+                     where cliente_id in ('BOLID', 'COMMI')""")) == \
+        {"BOLID": "C/ Araquil 67", "COMMI": "Av. dos Lusíadas 23"}
+    # Diferencias legítimas que ninguna regla toca: solo tildes o un apóstrofo.
+    assert dict(q("""select cliente_id, empresa from DWA_DIM_CLIENTE
+                     where cliente_id in ('GALED', 'TRADH')""")) == \
+        {"GALED": "Galería del gastrónomo", "TRADH": "Tradição Hipermercados"}
+    assert v("""select valor_anterior from DWM_HISTORIA where entidad = 'DWA_DIM_CLIENTE'
+                and clave = 'ALFKI' and campo = 'empresa'""") == "Alfreds Futterkiste"
 
 
 @test("T1.5", "Validación de PK: 0 duplicados en las 11 tablas")
@@ -569,8 +581,8 @@ def _():
     assert set(q("""select ingesta, valor from DQM_ERRORES where momento = 'aviso'
                     and regla = 'cabecera copiada de otro pedido, sin líneas'""")) == \
         {(1, "11078 = 11075"), (1, "11079 = 11076"), (1, "11080 = 11077")}
-    assert {r[0] for r in q("""select valor from DQM_ERRORES where ingesta = 2 and momento = 'aviso'
-                               and tipo_control = 'COHERENCIA'""")} == {"ALFKI", "ANATR"}
+    assert set(q("""select valor, campo from DQM_ERRORES where ingesta = 2 and momento = 'aviso'
+                    and tipo_control = 'COHERENCIA'""")) == {("ALFKI", "city"), ("ANATR", "city"), ("ALFKI", "companyName")}
     assert v("""select sum(filas_rechazadas) from DQM_PROCESOS
                 where destino = 'DWA_FACT_VENTAS' and accion = 'ALTA'""") == 0
 

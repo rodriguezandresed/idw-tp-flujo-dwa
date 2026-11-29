@@ -162,6 +162,12 @@ SELECT ctx(), 'aviso', 'customers', NULL, 'city', s.k, 'COHERENCIA',
        'cambia la ciudad (' || o.ciudad || ' → ' || s.ciudad || ') y conserva el código postal ' || s.codigo_postal
 FROM s_cliente s JOIN o_cliente o USING (k)
 WHERE s.ciudad IS DISTINCT FROM o.ciudad AND s.codigo_postal IS NOT DISTINCT FROM o.codigo_postal;
+INSERT INTO DQM_ERRORES (ingesta, momento, tabla, fila, campo, valor, tipo_control, regla)
+SELECT ctx(), 'aviso', 'customers', NULL, 'companyName', s.k, 'COHERENCIA',
+       'cambia la razón social (' || o.empresa || ' → ' || s.empresa || ') y conserva contacto, dirección y teléfono'
+FROM s_cliente s JOIN o_cliente o USING (k)
+WHERE s.empresa IS DISTINCT FROM o.empresa AND s.contacto IS NOT DISTINCT FROM o.contacto
+  AND s.direccion IS NOT DISTINCT FROM o.direccion AND s.telefono IS NOT DISTINCT FROM o.telefono;
 INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
 SELECT ctx(), 'aviso', 'customers', 'city', 'COHERENCIA', 'ciudad nueva con el mismo código postal',
        count(*), count(*) FILTER (WHERE s.ciudad IS DISTINCT FROM o.ciudad AND s.codigo_postal IS NOT DISTINCT FROM o.codigo_postal),
