@@ -27,3 +27,6 @@ __pycache__/
 # Notas de revisión (no van a la entrega)
 VALIDACION.md
 entrega-idw.zip
+
+# Copia para SQLiteStudio (la genera exportar_sqlite.py)
+dwa.sqlite
