@@ -76,6 +76,22 @@ CREATE TABLE DQM_CORRECCIONES (
     fecha           TIMESTAMP DEFAULT current_timestamp
 );
 
+-- Incidencias para el área dueña de cada dato: qué corregir o revisar en el sistema de origen.
+CREATE TABLE DQM_INCIDENCIAS (
+    ingesta        INTEGER NOT NULL,
+    area           VARCHAR NOT NULL,
+    estado         VARCHAR NOT NULL,      -- Corregido en el DWA | A verificar | Rechazado | Falta el dato
+    origen         VARCHAR NOT NULL,      -- correccion | error | faltante
+    tabla_origen   VARCHAR NOT NULL,
+    clave          VARCHAR,
+    campo          VARCHAR NOT NULL,
+    valor_origen   VARCHAR,
+    valor_dwa      VARCHAR,
+    problema       VARCHAR NOT NULL,
+    accion         VARCHAR NOT NULL,
+    evidencia      VARCHAR
+);
+
 -- Perfilado: totales de control por tabla y campo.
 CREATE TABLE DQM_PERFIL (
     ingesta     INTEGER NOT NULL,

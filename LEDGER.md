@@ -62,6 +62,7 @@ streamlit run tablero/app.py
 | Pedido como dimensión degenerada (22/11/2026, cambio) | La rúbrica marcó `DWA_DIM_PEDIDO` como redundante (mismo grano que `DWA_FACT_PEDIDOS`). Se elimina: `pedido_id` queda como **dimensión degenerada** en los dos hechos (PK de `DWA_FACT_PEDIDOS`; `(pedido_id, producto_sk)` en ventas), y la dirección de envío pasa a **`DWA_DIM_DESTINO`** (una fila por destino distinto, con `pais_sk`). Las fechas van como `fecha_*_sk`. La historia del pedido se compara con valores de negocio (cliente, fechas, destino, flete) reconstruidos desde las dimensiones, con entidad `DWA_FACT_PEDIDOS`; el pedido se versiona en `DWM_VERSIONES` |
 | Enriquecimiento analítico (22/11/2026) | **RFM del cliente** (recencia, frecuencia y monto en quintiles 1 a 5 y segmento: Campeón, Leal, Nuevo, En riesgo, Perdido, Ocasional, Sin compras) y **clase ABC del producto** (A hasta el 80 % acumulado de ventas netas, B hasta el 95 %, C el resto) con su ranking. Solo pedidos activos. El segmento pasa al DP01 |
 | Recuperación desde otros datos (29/11/2026) | Tres reglas nuevas, con detección en `12_validar.sql`, corrección en `13_corregir.sql` y huella en `DQM_CORRECCIONES`: **DIRECCION_POR_ENVIO** (H19; ciudad que empieza con dígitos, se toma la dirección y ciudad únicas de los pedidos del cliente), **ESPACIOS_DOBLES** (H20) y **REGION_POR_CIUDAD** (H21). Segunda pasada: **EMPRESA_POR_ENVIO** (H25) y **DIRECCION_PERMUTADA** (H26), con control `COHERENCIA` entre el cliente y sus pedidos. Dos avisos informativos en el DQM (momento `aviso`, no bloquean): cabecera de pedido copiada sin líneas (H22) y novedad de cliente que cambia la ciudad y conserva el código postal (H23). Las líneas que no encuentran pedido o producto al cargar el hecho quedan como rechazadas en `DQM_PROCESOS` y `DQM_ERRORES` en lugar de perderse sin registro |
+| Incidencias por área (30/11/2026) | Pedido de Andrés: un tablero para avisar a cada área dueña del dato qué revisar o corregir en su sistema. **`MET_RESPONSABLES`** asigna cada tabla de origen a un área (Comercial, Ventas, Compras, RRHH, Logística, proveedor del score, proveedor de world-data). **`DQM_INCIDENCIAS`** (`42_incidencias.sql`, en las dos ingestas) junta por ingesta cuatro estados: *Corregido en el DWA* (cada fila de `DQM_CORRECCIONES`: el DWA ya tiene el valor bueno, falta corregir el origen), *A verificar* (avisos), *Rechazado* (errores que siguen después de corregir) y *Falta el dato* (score ausente y datos de world-data vacíos en los países del DWA). Cada incidencia lleva área, clave, campo, valor en origen, valor en el DWA, qué hacer y evidencia. Tercera página del tablero: filtro por área y estado, y descarga en CSV para mandarle al área |
 | DER de control (21/11/2026) | `figuras.py` dibuja el DER de DQM, MET y DWM leyendo las columnas de `dwa.duckdb`, así no se desactualiza |
 | Entrega | `empaquetar.py` arma `entrega-idw.zip` (base, scripts, tableros, datos e informe); no se versiona |
 | SQL no estándar usado | `read_csv`, `UNPIVOT`, `COLUMNS(*)`, macros (`nn`, `acepta`, `integra`, `dif`, `huella`), `query_table`, `TRY_CAST`, `uuidv7()`. Todo lo demás es SQL estándar |
@@ -228,7 +229,8 @@ adquisición, T2 ingeniería, T3 actualización, T4 publicación.
 | T4.2 | 12b/12c | Huella del DP en `DQM_PROCESOS` y en Metadata |
 | T4.3 | 12d | El DP tiene al menos un campo de Ingesta2 (score o dato de país) |
 | T4.4 | 12 | La suma de ventas del DP = la suma del hecho para el mismo período |
-| T4.5 | 13 | Los dos tableros están en `MET_TABLEROS` con huella en `DQM_PROCESOS` y corren sin excepción (Streamlit `AppTest`, las dos ingestas en el del DQM) |
+| T4.5 | 13 | Los tableros están en `MET_TABLEROS` con huella en `DQM_PROCESOS` y corren sin excepción (Streamlit `AppTest`, las dos ingestas en el del DQM) |
+| T4.6 | 13 | `DQM_INCIDENCIAS` tiene un área para cada incidencia; cada corrección y cada aviso de la ingesta tiene su incidencia; Ingesta2 trae 8 *Falta el dato* de score y 5 de world-data; el tablero de incidencias corre sin excepción |
 
 ---
 
@@ -247,9 +249,10 @@ adquisición, T2 ingeniería, T3 actualización, T4 publicación.
 | 9 | Informe (`informe-idw.pdf`), validado con `validar-tp` y con una auditoría independiente de la consigna | `[x]` |
 | 10 | Rúbrica a 9: segundo hecho de pedidos, versiones con vigencia en la Memoria, bajas, linaje y DER de DQM/MET/DWM (21/11/2026) | `[x]` |
 | 11 | Segunda vuelta de rúbrica: pedido degenerado y dimensión destino, RFM y ABC, DER completo del DWA (22/11/2026) | `[x]` |
-| 12 | Presentación de 10 minutos | `[ ]` |
+| 12 | Tablero de incidencias por área (`42_incidencias.sql`, `tablero/incidencias.py`) | `[x]` 30/11/2026 |
+| 13 | Presentación de 10 minutos | `[ ]` |
 
-Última corrida (22/11/2026): `run.py` 34 ejecuciones OK, `tests.py` **46/46**, `revisar_entrega.py` 0 hallazgos, ZIP de 51 archivos.
+Última corrida (30/11/2026): `run.py` 36 ejecuciones OK, `tests.py` **49/49**, `revisar_entrega.py` 0 hallazgos, ZIP de 55 archivos.
 
 ## 7. Pendiente de verificar
 

@@ -1,5 +1,5 @@
 -- Etapa: 4 · Publicación (paso 13)
--- Descripción: Registra los dos tableros Streamlit (producto de datos y DQM) en la Metadata y deja su huella de publicación en el DQM. Los tableros leen dwa.duckdb directamente.
+-- Descripción: Registra los tres tableros Streamlit (producto de datos, DQM e incidencias por área) en la Metadata y deja su huella de publicación en el DQM. Los tableros leen dwa.duckdb directamente.
 
 CREATE TABLE IF NOT EXISTS MET_TABLEROS (
     tablero      VARCHAR PRIMARY KEY,
@@ -13,7 +13,9 @@ INSERT INTO MET_TABLEROS VALUES
  'Explotación del DP01: ventas por mes, país y score, ventas por habitante vs PBI per cápita, mapa y clientes (paso 13a)'),
 ('Calidad de datos', 'tablero/calidad.py',
  'DQM_DECISIONES, DQM_ERRORES, DQM_CORRECCIONES, DQM_CONTROLES, DQM_PERFIL, DQM_LOG, DQM_PROCESOS, DWM_HISTORIA',
- 'Navegación del DQM por ingesta: decisiones, errores, correcciones, controles, perfilado, ejecuciones y Memoria (paso 13b)');
+ 'Navegación del DQM por ingesta: decisiones, errores, correcciones, controles, perfilado, ejecuciones y Memoria (paso 13b)'),
+('Incidencias por área', 'tablero/incidencias.py', 'DQM_INCIDENCIAS, MET_RESPONSABLES',
+ 'Qué tiene que corregir o revisar cada área dueña del dato en su sistema, con descarga en CSV (paso 13b)');
 
 INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), '41_tableros.sql', fuentes, archivo, 'PUBLICACION', NULL, NULL, 0

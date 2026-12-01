@@ -112,7 +112,7 @@ Un conjunto de `r sum(startsWith(readLines("tests.py"), "@test("))` tests de ace
 
 ## Análisis de los CSV
 
-Los once CSV de la Ingesta1 corresponden a once de las catorce tablas del DER de Northwind (Anexo, Figura 5). Las otras tres, `customer_customer_demo`, `customer_demographics` y `us_states`, no llegaron y no se crearon. Las columnas coinciden con el DER salvo en la forma de los nombres: el DER usa minúsculas con guion bajo (`category_id`) y los CSV, mayúsculas intermedias (`categoryID`); además, la tabla `region` del DER llega como `regions.csv`. En `TXT_` y `TMP_` se conservaron los nombres de los CSV, para que cada campo se pueda rastrear hasta su archivo; en el DWA cada campo tiene un nombre propio en castellano.
+Los once CSV de la Ingesta1 corresponden a once de las catorce tablas del DER de Northwind (Anexo, Figura 6). Las otras tres, `customer_customer_demo`, `customer_demographics` y `us_states`, no llegaron y no se crearon. Las columnas coinciden con el DER salvo en la forma de los nombres: el DER usa minúsculas con guion bajo (`category_id`) y los CSV, mayúsculas intermedias (`categoryID`); además, la tabla `region` del DER llega como `regions.csv`. En `TXT_` y `TMP_` se conservaron los nombres de los CSV, para que cada campo se pueda rastrear hasta su archivo; en el DWA cada campo tiene un nombre propio en castellano.
 
 Los archivos tampoco comparten formato: `customers.csv` y `orders.csv` usan punto y coma como separador (el resto usa coma) y los nulos vienen como el texto `NULL`. El separador se fija por archivo en la carga y el texto `NULL` se convierte a nulo al pasar a `TMP_`.
 
@@ -156,7 +156,7 @@ Las `TMP_` tienen los tipos y la clave primaria del DER. Una tabla pasa de `TXT_
 
 La Metadata vive en `r v("select count(*) from duckdb_tables() where starts_with(table_name, 'MET_')")` tablas `MET_`. `MET_FORMATO` define la regla de validación de cada campo de origen (tipo, nulo permitido, clave primaria, referencia y dominio) y es lo que hace genéricos a los controles. `MET_PAISES` traduce los nombres de país entre fuentes. `MET_ENTIDADES` y `MET_ATRIBUTOS` describen cada tabla, vista y campo de la base con su capa; las completa `90_metadata.sql` a partir del catálogo de DuckDB y de las descripciones que cada script registra al crear sus objetos. Hoy describen `r v("select count(*) from MET_ENTIDADES")` objetos y los `r v("select count(*) from MET_ATRIBUTOS")` campos (los de las vistas remiten a la descripción de su vista), y marcan en qué ingesta se agregó o cambió cada uno. `MET_SCRIPTS` es el inventario de scripts y `MET_TABLEROS`, el de tableros.
 
-`MET_LINAJE` registra de dónde sale cada uno de los `r v("select count(distinct tabla || '.' || campo) from MET_LINAJE")` campos de `TXT_`, `TMP_`, `DWA_` y `DP01_` (en `r v("select count(*) from MET_LINAJE")` filas, porque un campo puede tener más de un origen: `DWA_DIM_PAIS.pais` sale de clientes, proveedores, empleados y envíos): tabla y campo de origen, transformación y script. El linaje de `TXT_` (desde el CSV) y de `TMP_` (desde la `TXT_` del mismo nombre) se genera del catálogo; el del DWA y el del DP01 se escribe junto al script que carga cada tabla. Así se puede seguir un dato hasta el archivo: `DP01_VENTAS_CLIENTE_PAIS.pbi_per_capita` sale de `DWA_DIM_PAIS.pbi_per_capita`, que es `pbi / poblacion` de `TMP_WORLD_DATA`, y `pbi` es la columna ``r v("select origen_campo from MET_LINAJE where tabla = 'TXT_WORLD_DATA' and campo = 'pbi'")`` de `world-data-2023.csv`. Un test verifica que todo campo de esas capas tenga linaje y que cada origen nombrado exista en la base. El diseño completo de las tablas del DWA y de las capas `DQM_`, `MET_` y `DWM_` está en el Anexo (Figuras 6 a 9).
+`MET_LINAJE` registra de dónde sale cada uno de los `r v("select count(distinct tabla || '.' || campo) from MET_LINAJE")` campos de `TXT_`, `TMP_`, `DWA_` y `DP01_` (en `r v("select count(*) from MET_LINAJE")` filas, porque un campo puede tener más de un origen: `DWA_DIM_PAIS.pais` sale de clientes, proveedores, empleados y envíos): tabla y campo de origen, transformación y script. El linaje de `TXT_` (desde el CSV) y de `TMP_` (desde la `TXT_` del mismo nombre) se genera del catálogo; el del DWA y el del DP01 se escribe junto al script que carga cada tabla. Así se puede seguir un dato hasta el archivo: `DP01_VENTAS_CLIENTE_PAIS.pbi_per_capita` sale de `DWA_DIM_PAIS.pbi_per_capita`, que es `pbi / poblacion` de `TMP_WORLD_DATA`, y `pbi` es la columna ``r v("select origen_campo from MET_LINAJE where tabla = 'TXT_WORLD_DATA' and campo = 'pbi'")`` de `world-data-2023.csv`. Un test verifica que todo campo de esas capas tenga linaje y que cada origen nombrado exista en la base. El diseño completo de las tablas del DWA y de las capas `DQM_`, `MET_` y `DWM_` está en el Anexo (Figuras 7 a 10).
 
 # Modelo dimensional
 
@@ -185,7 +185,7 @@ El segmento RFM ordena a los clientes con compras en quintiles de recencia (día
 
 # Gestión de calidad
 
-El DQM persiste todo lo que pasa en el flujo: cada ejecución (`DQM_LOG`), cada copia o transformación con filas leídas, escritas y rechazadas (`DQM_PROCESOS`), cada control y cada error antes y después de corregir, cada corrección, el perfilado y las decisiones. La decisión se toma en tres niveles: cada tabla en la ingesta, cada tabla en la integración y la ingesta completa (Tabla 4).
+El DQM persiste todo lo que pasa en el flujo: cada ejecución (`DQM_LOG`), cada copia o transformación con filas leídas, escritas y rechazadas (`DQM_PROCESOS`), cada control y cada error antes y después de corregir, cada corrección, el perfilado, las decisiones y las incidencias que cada área tiene que resolver en su origen (`DQM_INCIDENCIAS`, ver Tableros). La decisión se toma en tres niveles: cada tabla en la ingesta, cada tabla en la integración y la ingesta completa (Tabla 4).
 
 ```{r umbrales}
 umb <- data.frame(
@@ -278,10 +278,11 @@ Para vincular los países (paso 10), `MET_PAISES` traduce el nombre del DWA al d
 
 # Tableros
 
-Los dos tableros están hechos en Streamlit y leen `dwa.duckdb` directamente, en modo de solo lectura. Se publican como parte de la entrega: con la base y la carpeta `tablero/` cualquiera los abre con `streamlit run tablero/app.py`, sin servidor ni licencia, y se ejecutan en vivo en la presentación. Están registrados en `MET_TABLEROS`, con su publicación en `DQM_PROCESOS`.
+Los tres tableros están hechos en Streamlit y leen `dwa.duckdb` directamente, en modo de solo lectura. Se publican como parte de la entrega: con la base y la carpeta `tablero/` cualquiera los abre con `streamlit run tablero/app.py`, sin servidor ni licencia, y se ejecutan en vivo en la presentación. Están registrados en `MET_TABLEROS`, con su publicación en `DQM_PROCESOS`.
 
 - **Ventas por cliente y país** explota el DP01: filtros por mes, país y score; total de ventas, pedidos, clientes y porcentaje de pedidos tardíos; ventas por mes, por país y por score; ventas por habitante contra PBI per cápita; mapa de ventas y tabla de clientes.
 - **Calidad de datos** permite recorrer el DQM de cada ingesta: decisión de la ingesta, errores detectados, correcciones, filas rechazadas y tablas aceptadas; decisiones con sus indicadores; errores con el detalle por fila; correcciones por regla; controles; perfilado de origen y del DWA; ejecuciones y huella de procesos; y la Memoria.
+- **Incidencias por área** avisa a cada área dueña del dato qué tiene que corregir o revisar en su sistema. `MET_RESPONSABLES` asigna cada tabla de origen a un área (Comercial, Ventas, Compras, RRHH, Logística y los proveedores del score y de world-data) y `42_incidencias.sql` arma `DQM_INCIDENCIAS` en cada ingesta con cuatro estados: *Rechazado* (la fila no entró al DWA), *A verificar* (avisos de datos aceptados que parecen incoherentes), *Falta el dato* (valores que ninguna fuente trae, como los `r v("select count(*) from DQM_INCIDENCIAS where ingesta = 2 and tabla_origen = 'customers_score' and estado = 'Falta el dato'")` scores) y *Corregido en el DWA* (el DWA ya tiene el valor bueno, pero el origen sigue con el error y volvería a llegar en la próxima ingesta). Cada incidencia trae clave, campo, valor recibido, valor en el DWA, qué hacer y evidencia; el tablero muestra una alerta por estado, el total por área y el detalle, que se descarga en CSV para mandárselo al área. La Ingesta1 deja `r v("select count(*) from DQM_INCIDENCIAS where ingesta = 1")` incidencias y la Ingesta2, `r v("select count(*) from DQM_INCIDENCIAS where ingesta = 2")`.
 
 ```{r fig-tablero-ventas, fig.cap="Tablero de ventas (DP01), sin filtros aplicados.", out.width="70%"}
 knitr::include_graphics("fig_tablero_ventas.jpg")
@@ -289,6 +290,10 @@ knitr::include_graphics("fig_tablero_ventas.jpg")
 
 ```{r fig-tablero-calidad, fig.cap="Tablero de calidad, Ingesta2, pestaña de errores: ingesta parcial con una fila rechazada.", out.width="70%"}
 knitr::include_graphics("fig_tablero_calidad.jpg")
+```
+
+```{r fig-tablero-incidencias, fig.cap="Tablero de incidencias por área, Ingesta2: una alerta por estado y total por área.", out.width="70%"}
+knitr::include_graphics("fig_tablero_incidencias.jpg")
 ```
 
 # Problemas encontrados
@@ -363,13 +368,14 @@ knitr::kable(est, booktabs = TRUE, caption = "Tablas de la base por capa", lines
   kableExtra::column_spec(4, width = "1.8cm")
 ```
 
-*Nota.* Filas al final de la corrida: las `TXT_` y `TMP_` contienen la Ingesta2. La descripción de cada campo está en `MET_ATRIBUTOS`; el modelo dimensional, en la Figura 2, el DER completo del DWA y de las capas de control, en las Figuras 6 a 9.
+*Nota.* Filas al final de la corrida: las `TXT_` y `TMP_` contienen la Ingesta2. La descripción de cada campo está en `MET_ATRIBUTOS`; el modelo dimensional, en la Figura 2, el DER completo del DWA y de las capas de control, en las Figuras 7 a 10.
 
 ## Scripts
 
 ```{r scripts, results="asis"}
 archivos <- c(sort(list.files("sql", pattern = "\\.sql$", full.names = TRUE)), "run.py", "tests.py",
-              "tablero/app.py", "tablero/db.py", "tablero/ventas.py", "tablero/calidad.py", "figuras.py")
+              "tablero/app.py", "tablero/db.py", "tablero/ventas.py", "tablero/calidad.py",
+              "tablero/incidencias.py", "figuras.py")
 for (f in archivos) {
   cat("\n\n### `", sub("^sql/", "", f), "`\n\n", sep = "")
   lang <- if (grepl("\\.py$", f)) "python" else "sql"

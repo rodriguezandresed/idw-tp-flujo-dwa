@@ -37,6 +37,7 @@ PLAN = [
     "23_enriquecer.sql",
     "25_memoria.sql",
     "24_perfilar_dwa.sql",
+    "42_incidencias.sql",
     "90_metadata.sql",
     # Etapa 3 · Actualización (Ingesta2)
     "30_txt_ingesta2.sql",
@@ -57,6 +58,7 @@ PLAN = [
     # Etapa 4 · Publicación
     "40_dp01_ventas_cliente_pais.sql",
     "41_tableros.sql",
+    "42_incidencias.sql",
     "90_metadata.sql",
 ]
 

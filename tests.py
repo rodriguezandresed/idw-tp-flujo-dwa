@@ -616,9 +616,9 @@ def _():
 
 @test("T4.5", "Tableros registrados y ejecutables (DP01 y DQM)")
 def _():
-    assert v("select count(*) from MET_TABLEROS") == 2
+    assert v("select count(*) from MET_TABLEROS") == 3
     assert v("""select count(*) from DQM_PROCESOS
-                where accion = 'PUBLICACION' and destino like 'tablero/%'""") == 2
+                where accion = 'PUBLICACION' and destino like 'tablero/%'""") == 3
     from streamlit.testing.v1 import AppTest
     sys.path.insert(0, os.path.join(AQUI, "tablero"))
     for archivo in ["tablero/ventas.py", "tablero/calidad.py"]:
@@ -628,6 +628,36 @@ def _():
             if archivo.endswith("calidad.py"):
                 at.sidebar.radio[0].set_value(ingesta).run()
             assert not at.exception, (archivo, ingesta, [e.value for e in at.exception])
+
+
+
+@test("T4.6", "Incidencias por área: cada corrección, aviso y dato faltante con su área responsable")
+def _():
+    assert v("select count(*) from DQM_INCIDENCIAS where area is null") == 0
+    # Cada corrección y cada aviso o rechazo de cada ingesta tiene su incidencia.
+    for ing in (1, 2):
+        inc = "select count(*) from DQM_INCIDENCIAS where ingesta = ? and origen = ?"
+        assert v(inc, ing, "correccion") == v("select count(*) from DQM_CORRECCIONES where ingesta = ?", ing), ing
+        assert v(inc, ing, "error") == v("""select count(*) from DQM_ERRORES where ingesta = ?
+                                            and (momento <> 'antes' or tipo_control = 'BAJA')""", ing), ing
+    assert v("""select count(*) from DQM_INCIDENCIAS where ingesta = 2 and estado = 'Falta el dato'
+                and tabla_origen = 'customers_score'""") == 8
+    # Los 5 datos vacíos de world-data en países del DWA tienen incidencia (Brasil por el carácter anulado).
+    vacios = q("""select p.pais, c.campo from DWA_DIM_PAIS p,
+                  (values ('capital'), ('moneda'), ('abreviatura')) c(campo)
+                  where (c.campo = 'capital' and p.capital is null) or (c.campo = 'moneda' and p.moneda is null)
+                     or (c.campo = 'abreviatura' and p.abreviatura is null)""")
+    assert len(vacios) == 5, vacios
+    for pais, campo in vacios:
+        assert v("""select count(*) from DQM_INCIDENCIAS where ingesta = 2 and tabla_origen = 'world_data'
+                    and estado = 'Falta el dato' and clave = ? and campo = ?""", pais, campo) == 1, (pais, campo)
+    from streamlit.testing.v1 import AppTest
+    sys.path.insert(0, os.path.join(AQUI, "tablero"))
+    for ingesta in (1, 2):
+        at = AppTest.from_file("tablero/incidencias.py", default_timeout=60)
+        at.run()
+        at.sidebar.radio[0].set_value(ingesta).run()
+        assert not at.exception, (ingesta, [e.value for e in at.exception])
 
 
 if __name__ == "__main__":

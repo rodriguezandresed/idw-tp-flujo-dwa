@@ -190,6 +190,26 @@ INSERT INTO MET_PAISES VALUES
 CREATE TABLE MET_PAISES_CP5 (pais VARCHAR PRIMARY KEY);
 INSERT INTO MET_PAISES_CP5 VALUES ('Mexico'), ('Spain'), ('Germany');
 
+-- Área dueña de cada tabla de origen: a quién se le avisa un problema del dato.
+CREATE TABLE MET_RESPONSABLES (
+    tabla_origen  VARCHAR PRIMARY KEY,
+    area          VARCHAR NOT NULL
+);
+INSERT INTO MET_RESPONSABLES VALUES
+('customers', 'Comercial (maestro de clientes)'),
+('orders', 'Ventas (carga de pedidos)'),
+('order_details', 'Ventas (carga de pedidos)'),
+('products', 'Compras (maestro de productos)'),
+('categories', 'Compras (maestro de productos)'),
+('suppliers', 'Compras (maestro de productos)'),
+('employees', 'RRHH'),
+('employee_territories', 'RRHH'),
+('territories', 'RRHH'),
+('regions', 'RRHH'),
+('shippers', 'Logística'),
+('customers_score', 'Proveedor del score'),
+('world_data', 'Proveedor de world-data');
+
 -- Linaje campo por campo: de qué tabla y campo sale cada campo de TXT_, TMP_, DWA_ y DP01_.
 -- TXT_ <- CSV y TMP_ <- TXT_ se generan del catálogo en 90_metadata.sql (mismos nombres);
 -- DWA_ y DP01_ se escriben junto al script que los carga. origen_tabla NULL = lo genera el proceso.
@@ -292,4 +312,20 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('MET_LINAJE','origen_tabla','Metadata','Tabla o archivo CSV de origen; NULL si el campo lo genera el proceso'),
 ('MET_LINAJE','origen_campo','Metadata','Campo de origen; NULL si el valor no sale de un campo puntual'),
 ('MET_LINAJE','transformacion','Metadata','Regla que lleva del origen al destino'),
-('MET_LINAJE','script','Metadata','Script que escribe el campo');
+('MET_LINAJE','script','Metadata','Script que escribe el campo'),
+('MET_RESPONSABLES','*','Metadata','Área dueña de cada tabla de origen, a la que se le avisan sus incidencias'),
+('MET_RESPONSABLES','tabla_origen','Metadata','Tabla de origen'),
+('MET_RESPONSABLES','area','Metadata','Área responsable del dato en el sistema de origen'),
+('DQM_INCIDENCIAS','*','DQM','Incidencias por área: qué corregir o revisar en el origen, por ingesta'),
+('DQM_INCIDENCIAS','ingesta','DQM','Ingesta en la que se detectó'),
+('DQM_INCIDENCIAS','area','DQM','Área responsable (MET_RESPONSABLES)'),
+('DQM_INCIDENCIAS','estado','DQM','Corregido en el DWA, A verificar, Rechazado o Falta el dato'),
+('DQM_INCIDENCIAS','origen','DQM','De dónde sale: correccion (DQM_CORRECCIONES), error (DQM_ERRORES) o faltante (dato vacío en el DWA)'),
+('DQM_INCIDENCIAS','tabla_origen','DQM','Tabla de origen del dato'),
+('DQM_INCIDENCIAS','clave','DQM','Clave de negocio de la fila'),
+('DQM_INCIDENCIAS','campo','DQM','Campo con el problema'),
+('DQM_INCIDENCIAS','valor_origen','DQM','Valor recibido del origen'),
+('DQM_INCIDENCIAS','valor_dwa','DQM','Valor que quedó en el DWA'),
+('DQM_INCIDENCIAS','problema','DQM','Qué está mal'),
+('DQM_INCIDENCIAS','accion','DQM','Qué tiene que hacer el área'),
+('DQM_INCIDENCIAS','evidencia','DQM','Por qué se sabe');
