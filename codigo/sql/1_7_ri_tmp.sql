@@ -1,10 +1,11 @@
 -- Etapa: 1 · Adquisición (paso 3h)
 -- Descripción: Valida la integridad referencial entre las tablas TMP_ de una carga completa (Ingesta1) y la persiste en DQM_CONTROLES.
 
--- En una ingesta incremental las referencias apuntan también al DWA: ese caso lo
+-- Informativo: el control que decide es el de integración (2_2), que repite estas
+-- referencias contra TMP_ y DWA. En una ingesta incremental las referencias apuntan también al DWA: ese caso lo
 -- cubre 2_2_controles_integracion.sql, que corre en las dos ingestas.
-INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'despues', tabla, campo, 'RI_TMP', regla, evaluadas, errores,
+INSERT INTO DQM_CONTROLES (ingesta, proposito, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'informativo', tabla, campo, 'RI_TMP', regla, evaluadas, errores,
        round(100.0 * errores / nullif(evaluadas, 0), 2)
 FROM (
     SELECT 'orders' tabla, 'customerID' campo, 'customers.customerID' regla, count(*) evaluadas,

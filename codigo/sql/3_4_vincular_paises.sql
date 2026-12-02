@@ -38,8 +38,8 @@ SELECT (SELECT ingesta FROM DQM_CONTEXTO), '3_4_vincular_paises.sql', 'TMP_WORLD
 FROM DWA_DIM_PAIS;
 
 -- Control: países del DWA que quedaron sin vincular con world-data.
-INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'despues', 'DWA_DIM_PAIS', 'nombre_world', 'RI_INTEGRACION',
+INSERT INTO DQM_CONTROLES (ingesta, proposito, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'informativo', 'DWA_DIM_PAIS', 'nombre_world', 'RI_INTEGRACION',
        'world_data.pais', count(*),
        count(*) FILTER (WHERE nombre_world IS NULL OR nombre_world NOT IN (SELECT pais FROM TMP_WORLD_DATA)),
        round(100.0 * count(*) FILTER (WHERE nombre_world IS NULL OR nombre_world NOT IN (SELECT pais FROM TMP_WORLD_DATA)) / count(*), 2)
@@ -266,7 +266,7 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('DWA_DIM_PAIS','latitud','DWA','Latitud'),
 ('DWA_DIM_PAIS','longitud','DWA','Longitud');
 
-INSERT INTO MET_LINAJE VALUES
+INSERT INTO MET_LINAJE (tabla, campo, origen_tabla, origen_campo, transformacion, script) VALUES
 ('DWA_DIM_PAIS','nombre_world','MET_PAISES','pais_world','por pais = pais_estandar','3_4_vincular_paises.sql'),
 ('DWA_DIM_PAIS','abreviatura','TMP_WORLD_DATA','abreviatura','por nombre_world','3_4_vincular_paises.sql'),
 ('DWA_DIM_PAIS','capital','TMP_WORLD_DATA','capital','por nombre_world (texto corrupto ya en NULL)','3_4_vincular_paises.sql'),

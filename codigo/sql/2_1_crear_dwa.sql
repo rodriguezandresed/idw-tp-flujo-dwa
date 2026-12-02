@@ -8,7 +8,7 @@
 -- propia, porque todo lo descriptivo del pedido ya es otra dimensión (cliente, vendedor,
 -- transportista, fechas, destino). DWA_DIM_CLIENTE y DWA_DIM_DESTINO apuntan a DWA_DIM_PAIS
 -- (pais_sk): en ese tramo el modelo es copo de nieve.
--- Claves subrogadas (_sk) UUID v7 en las dimensiones: 48 bits de milisegundos y el resto al
+-- Claves subrogadas (_sk) UUID v7 en las dimensiones y en los hechos: 48 bits de milisegundos y el resto al
 -- azar, así se generan sin coordinación y quedan ordenadas por momento de alta. SQLite no tiene
 -- una función UUID: el valor por defecto de cada clave lo arma con randomblob() y la hora
 -- (ver uuid7 en la definición de DWA_DIM_PAIS). La clave de negocio (_id) se conserva.
@@ -130,7 +130,8 @@ CREATE TABLE DWA_DIM_DESTINO (
 -- (11078 a 11080 en la Ingesta1, con cantidad_lineas = 0). pedido_id es la dimensión
 -- degenerada y la clave.
 CREATE TABLE DWA_FACT_PEDIDOS (
-    pedido_id           INTEGER PRIMARY KEY,
+    pedido_sk           VARCHAR(36) PRIMARY KEY DEFAULT (lower(substr(printf('%012x', CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)), 1, 8) || '-' || substr(printf('%012x', CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)), 9, 4) || '-7' || substr(hex(randomblob(2)), 2, 3) || '-' || substr('89ab', 1 + abs(random()) % 4, 1) || substr(hex(randomblob(2)), 2, 3) || '-' || hex(randomblob(6)))),
+    pedido_id           INTEGER NOT NULL UNIQUE,   -- dimensión degenerada (orderID)
     cliente_sk          VARCHAR(36),
     empleado_sk         VARCHAR(36),
     transportista_sk    VARCHAR(36),
@@ -152,6 +153,7 @@ CREATE TABLE DWA_FACT_PEDIDOS (
 );
 
 CREATE TABLE DWA_FACT_VENTAS (
+    venta_sk          VARCHAR(36) PRIMARY KEY DEFAULT (lower(substr(printf('%012x', CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)), 1, 8) || '-' || substr(printf('%012x', CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)), 9, 4) || '-7' || substr(hex(randomblob(2)), 2, 3) || '-' || substr('89ab', 1 + abs(random()) % 4, 1) || substr(hex(randomblob(2)), 2, 3) || '-' || hex(randomblob(6)))),
     pedido_id         INTEGER NOT NULL,      -- dimensión degenerada
     producto_sk       VARCHAR(36) NOT NULL,
     cliente_sk        VARCHAR(36),
@@ -171,7 +173,7 @@ CREATE TABLE DWA_FACT_VENTAS (
     entrega_tardia    BOOLEAN,               -- enriquecimiento
     ingesta_alta      INTEGER,
     ingesta_modif     INTEGER,
-    PRIMARY KEY (pedido_id, producto_sk)
+    UNIQUE (pedido_id, producto_sk)
 );
 
 -- Capa de Memoria: historia de cada campo modificado (identificador UUID v7, como las claves).
@@ -514,6 +516,7 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('DWA_DIM_PRODUCTO','participacion_acum','Enriquecimiento','Participación acumulada en las ventas, de mayor a menor'),
 ('DWA_DIM_PRODUCTO','clase_abc','Enriquecimiento','A hasta el 80 % acumulado, B hasta el 95 %, C el resto'),
 -- DWA_FACT_PEDIDOS
+('DWA_FACT_PEDIDOS','pedido_sk','DWA','Clave subrogada del pedido (UUID v7)'),
 ('DWA_FACT_PEDIDOS','pedido_id','DWA','Número de pedido (dimensión degenerada; orderID)'),
 ('DWA_FACT_PEDIDOS','cliente_sk','DWA','Cliente (DWA_DIM_CLIENTE)'),
 ('DWA_FACT_PEDIDOS','empleado_sk','DWA','Vendedor (DWA_DIM_EMPLEADO)'),
@@ -531,6 +534,7 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('DWA_FACT_PEDIDOS','dias_entrega','Enriquecimiento','Días entre pedido y envío'),
 ('DWA_FACT_PEDIDOS','entrega_tardia','Enriquecimiento','Enviado después de la fecha requerida'),
 -- DWA_FACT_VENTAS
+('DWA_FACT_VENTAS','venta_sk','DWA','Clave subrogada de la línea de venta (UUID v7)'),
 ('DWA_FACT_VENTAS','pedido_id','DWA','Número de pedido (dimensión degenerada)'),
 ('DWA_FACT_VENTAS','producto_sk','DWA','Producto (DWA_DIM_PRODUCTO)'),
 ('DWA_FACT_VENTAS','cliente_sk','DWA','Cliente (DWA_DIM_CLIENTE)'),
@@ -572,7 +576,7 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 
 -- Linaje de los campos del DWA (origen en las TMP_ o en el propio DWA). ingesta_alta,
 -- ingesta_modif, activo y las claves subrogadas propias los completa 9_1_metadata.sql.
-INSERT INTO MET_LINAJE VALUES
+INSERT INTO MET_LINAJE (tabla, campo, origen_tabla, origen_campo, transformacion, script) VALUES
 -- DWA_DIM_TIEMPO: calendario generado, sin origen
 ('DWA_DIM_TIEMPO','fecha_sk',NULL,NULL,'strftime(fecha, ''%Y%m%d''); 0 = desconocida','2_3_cargar_dwa.sql'),
 ('DWA_DIM_TIEMPO','fecha',NULL,NULL,'calendario 1996-01-01 a 1998-12-31','2_3_cargar_dwa.sql'),

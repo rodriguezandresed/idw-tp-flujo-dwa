@@ -33,9 +33,10 @@ FROM DQM_LOG
 GROUP BY ingesta;
 
 -- [G2.1] Las primeras filas del LOG, con inicio, fin y resultado.
---   Tiene que dar: Cada ejecución tiene inicio, fin y resultado, que es lo que pide la consigna. Las horas de
---   esta consulta y de la anterior son las de la corrida: al correr run.py de nuevo cambian. Es
---   el único resultado de la página que cambia entre corridas.
+--   Tiene que dar: Cada ejecución tiene inicio, fin y resultado, que es lo que pide la consigna. log_id es un
+--   UUID v7: empieza por la hora y sigue con un contador, así ordenar por log_id da el orden de
+--   ejecución. Las horas y los identificadores son los de la corrida: al correr run.py de nuevo
+--   cambian.
 SELECT log_id, script, ingesta, inicio, fin, resultado
 FROM DQM_LOG
 ORDER BY log_id
@@ -46,17 +47,19 @@ LIMIT 8;
 --           persistirse un perfilado (totales de control) de cada tabla validada en el DQM. Todo proceso de
 --           transformación o copia de datos debe persistir una huella en el DQM.
 
--- [G3.0] Controles persistidos por ingesta y momento.
---   Tiene que dar: momento dice cuándo se tomó el control. antes: sobre los datos tal como llegan, antes de
---   corregir. despues: la misma validación repetida después de corregir, o sea lo que queda.
---   aviso: controles informativos que no bloquean (cabeceras de pedido copiadas, cliente que
---   cambia de ciudad y conserva el código postal). Ingesta1: 128 errores antes; los 3 de después
---   son el control informativo de pedidos sin líneas (11078 a 11080). Ingesta2: 28 antes; los 9
---   de después son 8 clientes sin score (faltante informativo) y la fila de world-data con el
---   nombre ilegible, que se rechaza.
-SELECT ingesta, momento, COUNT(*) AS controles, SUM(errores) AS errores
+-- [G3.0] Controles persistidos por ingesta y propósito.
+--   Tiene que dar: proposito dice para qué sirve cada control. diagnostico: mide los datos tal como llegan,
+--   antes de corregir; no decide nada. filtro: la misma validación sobre los datos ya
+--   corregidos, más los controles de integración; la fila que lo falla no pasa y la tabla que
+--   supera el umbral se rechaza. informativo: señala algo para revisar en el origen y nunca
+--   bloquea. Ingesta1: 128 errores de diagnóstico, 0 de filtro; los 6 informativos son 11078 a
+--   11080, pedidos sin líneas que copian la cabecera de otro (3 + 3). Ingesta2: 28 de
+--   diagnóstico; el único de filtro es la fila de world-data con el nombre ilegible, que se
+--   rechaza; los 10 informativos son 8 clientes sin score y 2 clientes que cambian de ciudad y
+--   conservan el código postal.
+SELECT ingesta, proposito, COUNT(*) AS controles, SUM(errores) AS errores
 FROM DQM_CONTROLES
-GROUP BY ingesta, momento;
+GROUP BY ingesta, proposito;
 
 -- [G3.1] Perfilado: tablas y campos perfilados por ingesta.
 --   Tiene que dar: Se perfilaron 20 tablas en la Ingesta1 (11 CSV y 9 del DWA) y 15 en la Ingesta2.
@@ -168,16 +171,16 @@ SELECT (SELECT COUNT(*) FROM CSV_ORDERS)        AS orders_csv,
 --   Tiene que dar: 128 errores en la Ingesta1. El mayor es el código postal de 4 dígitos (74).
 SELECT tipo_control, regla, COUNT(*) AS errores
 FROM DQM_ERRORES
-WHERE ingesta = 1 AND momento = 'antes'
+WHERE ingesta = 1 AND proposito = 'diagnostico'
 GROUP BY tipo_control, regla
 ORDER BY errores DESC;
 
 -- [3d.1] Errores antes y después de corregir, por ingesta.
---   Tiene que dar: Ingesta1: 128 errores antes, ninguno después. Ingesta2: 28 antes, 1 después (la fila de
---   world-data del paso 9d). Los avisos no bloquean.
-SELECT ingesta, momento, COUNT(*) AS errores
+--   Tiene que dar: Ingesta1: 128 errores de diagnóstico, ninguno de filtro. Ingesta2: 28 de diagnóstico y 1 de
+--   filtro (la fila de world-data del paso 9d). Los informativos no bloquean.
+SELECT ingesta, proposito, COUNT(*) AS errores
 FROM DQM_ERRORES
-GROUP BY ingesta, momento;
+GROUP BY ingesta, proposito;
 
 -- [3d.2] Correcciones aplicadas, por regla.
 --   Tiene que dar: Cada error tiene su regla de corrección: 129 en la Ingesta1 y 25 en la Ingesta2.
@@ -433,6 +436,16 @@ UNION ALL
 SELECT 'ABC', clase_abc, COUNT(*) FROM DWA_DIM_PRODUCTO GROUP BY clase_abc
 ORDER BY 1, 3 DESC;
 
+-- [6.5] Clave primaria y tipo de cada tabla que genera el flujo.
+--   Tiene que dar: Todas las claves son VARCHAR(36) con un UUID v7, salvo la fecha AAAAMMDD de DWA_DIM_TIEMPO.
+--   DQM_CONTEXTO no aparece porque es una sola fila de configuración, sin clave. En los hechos,
+--   pedido_sk y venta_sk son la clave; el número de pedido sigue como dimensión degenerada.
+SELECT m.name AS tabla, c.name AS clave, c.type AS tipo
+FROM sqlite_master m, pragma_table_info(m.name) c
+WHERE m.type = 'table' AND c.pk > 0
+  AND (m.name GLOB 'DWA_*' OR m.name GLOB 'DWM_*' OR m.name GLOB 'DQM_*' OR m.name = 'MET_LINAJE')
+ORDER BY m.name;
+
 -- 7. DQM del DWA
 -- Consigna: Diseñar y crear el DQM para poder persistir los procesos ejecutados sobre el DWA, los
 --           descriptivos de cada entidad procesada y los indicadores de calidad. Documentar el diseño en la
@@ -486,11 +499,12 @@ FROM DQM_CONTROLES
 WHERE ingesta = 1 AND tipo_control IN ('RI_INTEGRACION', 'COMPARACION')
 ORDER BY tipo_control, tabla, campo, regla;
 
--- [8b.1] Avisos: pedidos sin líneas que copian la cabecera de otro.
---   Tiene que dar: 11078 a 11080 copian la cabecera de 11075 a 11077 y no tienen líneas: queda como aviso.
+-- [8b.1] Informativo: pedidos sin líneas que copian la cabecera de otro.
+--   Tiene que dar: 11078 a 11080 copian la cabecera de 11075 a 11077 y no tienen líneas: queda como
+--   informativo, no bloquea.
 SELECT ingesta, valor AS pedido_copia, regla
 FROM DQM_ERRORES
-WHERE momento = 'aviso' AND tipo_control = 'COMPARACION';
+WHERE proposito = 'informativo' AND tipo_control = 'COMPARACION';
 
 -- [8b.2] Decisión de integración y de la ingesta completa.
 --   Tiene que dar: Todas las tablas pasan integración. La Ingesta1 se procesa TOTAL y la Ingesta2 PARCIAL, por
@@ -597,7 +611,7 @@ WHERE etapa = 'INGESTA_GLOBAL';
 --   es un país de Northwind.
 SELECT ingesta, tabla, fila, campo, valor, tipo_control, regla
 FROM DQM_ERRORES
-WHERE momento = 'despues';
+WHERE proposito = 'filtro';
 
 -- 9e. Corregir el CSV y volver a ingestar
 -- Consigna: Para el caso del presente TP es válido corregir el CSV si este tuviera un error y volver a

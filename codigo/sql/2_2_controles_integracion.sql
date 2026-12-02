@@ -24,8 +24,8 @@ UNION ALL SELECT 'categories', CAST(categoryID AS VARCHAR) FROM TMP_CATEGORIES
 UNION ALL SELECT tabla, valor FROM V_CLAVES_DWA;
 
 -- Integridad referencial de integración, por clave foránea (solo tablas con datos).
-INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'despues', tabla, campo, 'RI_INTEGRACION', regla, evaluadas, errores,
+INSERT INTO DQM_CONTROLES (ingesta, proposito, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'filtro', tabla, campo, 'RI_INTEGRACION', regla, evaluadas, errores,
        round(100.0 * errores / evaluadas, 2)
 FROM (
     SELECT 'orders' tabla, 'customerID' campo, 'customers' regla, count(*) evaluadas,
@@ -48,8 +48,8 @@ FROM (
 WHERE evaluadas > 0;
 
 -- Indicadores de comparación entre capas: filas y totales de control TXT_ vs TMP_.
-INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'despues', tabla, campo, 'COMPARACION', regla, evaluadas, errores,
+INSERT INTO DQM_CONTROLES (ingesta, proposito, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'filtro', tabla, campo, 'COMPARACION', regla, evaluadas, errores,
        round(100.0 * errores / nullif(evaluadas, 0), 2)
 FROM (
     SELECT p.origen tabla, '*' campo, 'filas TXT = filas TMP + rechazadas' regla, p.filas_leidas evaluadas,
@@ -61,15 +61,15 @@ FROM (
            (SELECT count(*) FROM TMP_ORDER_DETAILS),
            abs((SELECT coalesce(sum(CAST(quantity AS INTEGER)), 0) FROM TXT_ORDER_DETAILS
                 WHERE fila NOT IN (SELECT e.fila FROM DQM_ERRORES e
-                                   WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND e.momento = 'despues'
+                                   WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND e.proposito = 'filtro'
                                      AND e.tabla = 'order_details' AND e.fila IS NOT NULL))
              - (SELECT coalesce(sum(quantity), 0) FROM TMP_ORDER_DETAILS))
 );
 
 -- Pedidos sin líneas: se informan (en la Ingesta1 son 11078 a 11080), no bloquean.
-INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
+INSERT INTO DQM_CONTROLES (ingesta, proposito, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
 SELECT * FROM (
-    SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'despues', 'orders', 'orderID', 'COMPARACION', 'pedidos sin líneas (informativo)',
+    SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'informativo', 'orders', 'orderID', 'COMPARACION', 'pedidos sin líneas',
            count(*) AS evaluadas, count(*) FILTER (WHERE orderID NOT IN (SELECT orderID FROM TMP_ORDER_DETAILS)),
            round(100.0 * count(*) FILTER (WHERE orderID NOT IN (SELECT orderID FROM TMP_ORDER_DETAILS)) / count(*), 2)
     FROM TMP_ORDERS) AS r
@@ -89,15 +89,15 @@ WHERE s.orderID NOT IN (SELECT orderID FROM TMP_ORDER_DETAILS)
   AND o.orderID IN (SELECT orderID FROM TMP_ORDER_DETAILS)
 GROUP BY s.orderID;
 
-INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
+INSERT INTO DQM_CONTROLES (ingesta, proposito, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
 SELECT * FROM (
-    SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'aviso', 'orders', 'orderID', 'COMPARACION',
+    SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'informativo', 'orders', 'orderID', 'COMPARACION',
            'cabecera copiada de otro pedido, sin líneas', count(*) AS evaluadas, (SELECT count(*) FROM copias),
            round(100.0 * (SELECT count(*) FROM copias) / count(*), 2)
     FROM TMP_ORDERS) AS r
 WHERE r.evaluadas > 0;
-INSERT INTO DQM_ERRORES (ingesta, momento, tabla, fila, campo, valor, tipo_control, regla)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'aviso', 'orders', NULL, 'orderID',
+INSERT INTO DQM_ERRORES (ingesta, proposito, tabla, fila, campo, valor, tipo_control, regla)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'informativo', 'orders', NULL, 'orderID',
        CAST(pedido AS VARCHAR) || ' = ' || CAST(original AS VARCHAR), 'COMPARACION', 'cabecera copiada de otro pedido, sin líneas'
 FROM copias;
 DROP VIEW copias;

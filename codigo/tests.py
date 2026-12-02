@@ -147,7 +147,7 @@ def _():
 @test("T1.4", "La validación detecta exactamente las fechas centinela, los MX y los códigos postales")
 def _():
     got = set(q("""select tabla, campo, tipo_control, count(*) from DQM_ERRORES
-                   where ingesta = 1 and momento = 'antes' group by tabla, campo, tipo_control"""))
+                   where ingesta = 1 and proposito = 'diagnostico' group by tabla, campo, tipo_control"""))
     esperado = {("orders", "orderDate", "FORMATO", 3),
                 ("orders", "requiredDate", "FORMATO", 3),
                 ("customers", "country", "DOMINIO", 2),
@@ -170,7 +170,7 @@ def _():
     assert v("select count(*) from DQM_CORRECCIONES where ingesta = 1") == 82 + 2 + 41 + 1 + 3
     assert v("""select count(*) from DQM_CORRECCIONES
                 where regla is null or valor_anterior is null""") == 0
-    assert v("select count(*) from DQM_ERRORES where ingesta = 1 and momento = 'despues'") == 0
+    assert v("select count(*) from DQM_ERRORES where ingesta = 1 and proposito = 'filtro'") == 0
 
 
 @test("T1.10", "Recuperación desde otros datos: dirección de QUEDE, espacios dobles y región por ciudad")
@@ -203,7 +203,7 @@ def _():
 @test("T1.5", "Validación de PK: 0 duplicados en las 11 tablas")
 def _():
     r = q("""select tabla, errores from DQM_CONTROLES
-             where ingesta = 1 and tipo_control = 'PK' and momento = 'antes'""")
+             where ingesta = 1 and tipo_control = 'PK' and proposito = 'diagnostico'""")
     assert len(r) == 11 and all(e == 0 for _, e in r), r
 
 
@@ -369,7 +369,7 @@ def _():
     assert "DWA_DIM_PEDIDO" not in tablas_db()
     cols = {c for c, *_ in columnas("DWA_FACT_PEDIDOS")}
     assert not cols & {"cliente_id", "empleado_id", "transportista_id", "nombre_envio", "pais_envio"}, cols
-    assert [c for c, _, pk in columnas("DWA_FACT_PEDIDOS") if pk] == ["pedido_id"]
+    assert [c for c, _, pk in columnas("DWA_FACT_PEDIDOS") if pk] == ["pedido_sk"]
     assert v("select count(*) from DWA_FACT_PEDIDOS") == 836
     assert v("select count(*) from DWA_FACT_PEDIDOS where cantidad_lineas = 0") == 0
     flete_csv = sum(float(r["freight"]) for r in csv_filas("Datos-20261119/ingesta1/ingesta1/orders.csv", ";")
@@ -386,6 +386,28 @@ def _():
                 codigo_postal_envio, pais_envio from DWA_DIM_DESTINO
                 group by nombre_envio, direccion_envio, ciudad_envio, region_envio, codigo_postal_envio, pais_envio
                 having count(*) > 1)""") == 0
+
+
+@test("T2.13", "Claves UUID v7 en todas las tablas que genera el flujo")
+def _():
+    # Las TXT_ y TMP_ conservan las claves del origen; DQM_CONTEXTO es una sola fila de
+    # configuración y la dimensión tiempo usa la clave AAAAMMDD, igual en cualquier base.
+    propias = [t for t in tablas_db()
+               if t.startswith(("DQM_", "DWA_", "DWM_")) or t == "MET_LINAJE"]
+    propias = [t for t in propias if t not in ("DQM_CONTEXTO", "DWA_DIM_TIEMPO")]
+    uuid7 = "'________-____-7___-____-____________'"
+    for t in propias:
+        pk = [(c, tipo) for c, tipo, k in columnas(t) if k]
+        assert len(pk) == 1 and pk[0][1] == "VARCHAR(36)", (t, pk)
+        c = pk[0][0]
+        malos = v(f"""select count(*) from {t} where {c} is null or {c} not like {uuid7}
+                      or substr({c}, 20, 1) not in ('8', '9', 'a', 'b')
+                      or {c} glob '*[^0-9a-f-]*'""")
+        assert malos == 0, (t, c, malos)
+    # En DQM_LOG y DQM_PROCESOS el orden por identificador es el orden de ejecución.
+    for t, c in (("DQM_LOG", "log_id"), ("DQM_PROCESOS", "proceso_id")):
+        por_id = [r[0] for r in q(f"select rowid from {t} order by {c}")]
+        assert por_id == sorted(por_id), t
 
 
 # ---------------------------------------------------------------- T3
@@ -483,13 +505,13 @@ def _():
     assert dec == {1: "TOTAL", 2: "PARCIAL"}, dec
     assert q("""select filas_leidas, filas_escritas, filas_rechazadas from DQM_PROCESOS
                 where ingesta = 2 and destino = 'TMP_WORLD_DATA'""") == [(195, 194, 1)]
-    assert v("""select count(*) from DQM_ERRORES where ingesta = 2 and momento = 'despues'
+    assert v("""select count(*) from DQM_ERRORES where ingesta = 2 and proposito = 'filtro'
                 and tabla = 'world_data' and campo = 'pais' and tipo_control = 'TEXTO'""") == 1
 
 
 @test("T3.11", "Caracteres corruptos de world-data detectados y anulados")
 def _():
-    assert v("""select count(*) from DQM_ERRORES where ingesta = 2 and momento = 'antes'
+    assert v("""select count(*) from DQM_ERRORES where ingesta = 2 and proposito = 'diagnostico'
                 and tipo_control = 'TEXTO'""") == 24
     assert v("select count(*) from DQM_CORRECCIONES where regla = 'CARACTER_CORRUPTO'") == 23
     assert v("select capital from DWA_DIM_PAIS where pais = 'Brazil'") is None
@@ -590,10 +612,10 @@ def _():
 
 @test("T3.15", "Avisos del DQM: cabeceras copiadas, novedades incoherentes y líneas sin pedido")
 def _():
-    assert set(q("""select ingesta, valor from DQM_ERRORES where momento = 'aviso'
+    assert set(q("""select ingesta, valor from DQM_ERRORES where proposito = 'informativo'
                     and regla = 'cabecera copiada de otro pedido, sin líneas'""")) == \
         {(1, "11078 = 11075"), (1, "11079 = 11076"), (1, "11080 = 11077")}
-    assert set(q("""select valor, campo from DQM_ERRORES where ingesta = 2 and momento = 'aviso'
+    assert set(q("""select valor, campo from DQM_ERRORES where ingesta = 2 and proposito = 'informativo'
                     and tipo_control = 'COHERENCIA'""")) == {("ALFKI", "city"), ("ANATR", "city"), ("ALFKI", "companyName")}
     assert v("""select sum(filas_rechazadas) from DQM_PROCESOS
                 where destino = 'DWA_FACT_VENTAS' and accion = 'ALTA'""") == 0
@@ -651,7 +673,7 @@ def _():
         inc = "select count(*) from DQM_INCIDENCIAS where ingesta = ? and origen = ?"
         assert v(inc, ing, "correccion") == v("select count(*) from DQM_CORRECCIONES where ingesta = ?", ing), ing
         assert v(inc, ing, "error") == v("""select count(*) from DQM_ERRORES where ingesta = ?
-                                            and (momento <> 'antes' or tipo_control = 'BAJA')""", ing), ing
+                                            and proposito <> 'diagnostico'""", ing), ing
     assert v("""select count(*) from DQM_INCIDENCIAS where ingesta = 2 and estado = 'Falta el dato'
                 and tabla_origen = 'customers_score'""") == 8
     # Los 5 datos vacíos de world-data en países del DWA tienen incidencia (Brasil por el carácter anulado).

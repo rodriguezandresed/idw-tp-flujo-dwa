@@ -19,7 +19,7 @@ CREATE TEMP VIEW i_regla (regla, problema, accion_sin_dato) AS VALUES
 ('CARACTER_CORRUPTO', 'Texto con caracteres ilegibles', 'Reenviar el valor con la codificación correcta');
 
 -- 1) Cada corrección: el DWA ya tiene el valor bueno; el origen todavía no.
-INSERT INTO DQM_INCIDENCIAS
+INSERT INTO DQM_INCIDENCIAS (ingesta, area, estado, origen, tabla_origen, clave, campo, valor_origen, valor_dwa, problema, accion, evidencia)
 SELECT c.ingesta, r.area,
        CASE WHEN c.valor_nuevo IS NULL THEN 'Falta el dato' ELSE 'Corregido en el DWA' END,
        'correccion', c.tabla, c.clave, c.campo, c.valor_anterior, c.valor_nuevo,
@@ -34,33 +34,33 @@ LEFT JOIN i_regla g ON g.regla = c.regla
 WHERE c.ingesta = (SELECT ingesta FROM DQM_CONTEXTO);
 
 -- 2) Avisos, filas que siguen con error después de corregir y bajas que no se aplicaron.
-INSERT INTO DQM_INCIDENCIAS
+INSERT INTO DQM_INCIDENCIAS (ingesta, area, estado, origen, tabla_origen, clave, campo, valor_origen, valor_dwa, problema, accion, evidencia)
 SELECT e.ingesta, r.area,
-       CASE WHEN e.momento = 'aviso' THEN 'A verificar' ELSE 'Rechazado' END,
+       CASE WHEN e.proposito = 'informativo' THEN 'A verificar' ELSE 'Rechazado' END,
        'error', e.tabla,
        CASE WHEN e.tipo_control = 'COMPARACION' THEN substr(e.valor, 1, instr(e.valor || ' ', ' ') - 1) ELSE e.valor END,
-       e.campo, CASE WHEN e.momento = 'aviso' THEN NULL ELSE e.valor END, NULL,
+       e.campo, CASE WHEN e.proposito = 'informativo' THEN NULL ELSE e.valor END, NULL,
        e.tipo_control || ': ' || e.regla,
        CASE WHEN e.tipo_control = 'COMPARACION' THEN 'Confirmar si el pedido existe: reenviarlo con sus datos o darlo de baja'
-            WHEN e.momento = 'aviso' AND e.campo = 'city' THEN 'Confirmar el código postal de la dirección nueva'
-            WHEN e.momento = 'aviso' AND e.campo = 'companyName' THEN 'Confirmar si es un cambio de razón social o un error de carga'
-            WHEN e.momento = 'aviso' THEN 'Revisar el dato en el origen'
+            WHEN e.proposito = 'informativo' AND e.campo = 'city' THEN 'Confirmar el código postal de la dirección nueva'
+            WHEN e.proposito = 'informativo' AND e.campo = 'companyName' THEN 'Confirmar si es un cambio de razón social o un error de carga'
+            WHEN e.proposito = 'informativo' THEN 'Revisar el dato en el origen'
             WHEN e.tipo_control = 'BAJA' THEN 'Revisar la baja: la tabla no admite baja o la clave no existe'
             ELSE 'Corregir y reenviar la fila: no entró al DWA' END,
        CASE WHEN e.fila IS NULL THEN NULL ELSE 'fila ' || e.fila || ' del archivo' END
 FROM DQM_ERRORES e
 JOIN MET_RESPONSABLES r ON r.tabla_origen = e.tabla
-WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND (e.momento <> 'antes' OR e.tipo_control = 'BAJA');
+WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND e.proposito <> 'diagnostico';
 
 -- 3) Datos que faltan en el DWA y ninguna fuente trae: score de clientes y datos de world-data de los
 -- países del DWA. Las vistas V_SCORE_FALTANTE y V_PAIS_FALTANTE están vacías hasta la Ingesta2 (3_4 y 3_5).
-INSERT INTO DQM_INCIDENCIAS
+INSERT INTO DQM_INCIDENCIAS (ingesta, area, estado, origen, tabla_origen, clave, campo, valor_origen, valor_dwa, problema, accion, evidencia)
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), r.area, 'Falta el dato', 'faltante', 'customers_score',
        f.cliente_id, 'score', NULL, NULL, 'Cliente sin fila en customers_score', 'Enviar el score del cliente',
        'ningún otro dato del DWA determina el score'
 FROM V_SCORE_FALTANTE f JOIN MET_RESPONSABLES r ON r.tabla_origen = 'customers_score';
 
-INSERT INTO DQM_INCIDENCIAS
+INSERT INTO DQM_INCIDENCIAS (ingesta, area, estado, origen, tabla_origen, clave, campo, valor_origen, valor_dwa, problema, accion, evidencia)
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), r.area, 'Falta el dato', 'faltante', 'world_data',
        f.pais, f.campo, NULL, NULL, 'Dato vacío en world-data para un país del DWA', 'Completar el dato en el archivo',
        'la celda llega vacía en el origen'

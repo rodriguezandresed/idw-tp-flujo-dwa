@@ -5,12 +5,12 @@
 DELETE FROM TXT_VALORES;
 INSERT INTO TXT_VALORES SELECT * FROM V_TXT_TIPADO;
 
-INSERT INTO DQM_ERRORES (ingesta, momento, tabla, fila, campo, valor, tipo_control, regla)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'despues', tabla, fila, campo, valor, tipo_control, regla
+INSERT INTO DQM_ERRORES (ingesta, proposito, tabla, fila, campo, valor, tipo_control, regla)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'filtro', tabla, fila, campo, valor, tipo_control, regla
 FROM V_ERRORES;
 
-INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'despues', tabla, campo, tipo_control, regla, evaluadas, errores, pct_error
+INSERT INTO DQM_CONTROLES (ingesta, proposito, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'filtro', tabla, campo, tipo_control, regla, evaluadas, errores, pct_error
 FROM V_CONTROLES;
 
 -- Indicadores y umbrales de ingesta:
@@ -21,9 +21,9 @@ FROM V_CONTROLES;
 -- a TMP_ (1_6_tmp.sql): una tabla aceptada con errores residuales se procesa en parte.
 -- pct_filas_con_error_antes es informativo: muestra cuánto había antes de corregir.
 INSERT INTO DQM_DECISIONES (ingesta, etapa, tabla, indicador, valor, umbral, cumple, decision)
--- Los errores vigentes son los recién guardados con momento 'despues'.
+-- Los errores vigentes son los recién guardados con propósito 'filtro'.
 WITH despues AS (
-    SELECT * FROM DQM_ERRORES WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND momento = 'despues'
+    SELECT * FROM DQM_ERRORES WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND proposito = 'filtro'
 ),
 filas AS (
     SELECT tabla, count(DISTINCT fila) AS n FROM TXT_VALORES GROUP BY tabla
@@ -31,7 +31,7 @@ filas AS (
 ind AS (
     SELECT f.tabla, 'pct_filas_con_error_antes' AS indicador,
            round(100.0 * (SELECT count(DISTINCT e.fila) FROM DQM_ERRORES e
-                          WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND e.momento = 'antes'
+                          WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND e.proposito = 'diagnostico'
                             AND e.tabla = f.tabla) / f.n, 2) AS valor,
            'informativo' AS umbral
     FROM filas f

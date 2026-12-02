@@ -22,9 +22,9 @@ SELECT (SELECT ingesta FROM DQM_CONTEXTO), '3_5_vincular_score.sql', 'TMP_CUSTOM
        (SELECT count(*) FROM TMP_CUSTOMERS_SCORE WHERE customerID NOT IN (SELECT cliente_id FROM DWA_DIM_CLIENTE));
 
 -- Control de cobertura: clientes del DWA sin score.
-INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'despues', 'DWA_DIM_CLIENTE', 'score', 'COMPARACION',
-       'clientes sin score (faltante, informativo)', count(*), count(*) FILTER (WHERE score IS NULL),
+INSERT INTO DQM_CONTROLES (ingesta, proposito, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'informativo', 'DWA_DIM_CLIENTE', 'score', 'COMPARACION',
+       'clientes sin score (faltante)', count(*), count(*) FILTER (WHERE score IS NULL),
        round(100.0 * count(*) FILTER (WHERE score IS NULL) / count(*), 2)
 FROM DWA_DIM_CLIENTE;
 
@@ -236,5 +236,5 @@ WHERE score IS NULL AND EXISTS (SELECT 1 FROM DWA_DIM_CLIENTE x WHERE x.score IS
 INSERT INTO MET_DESCRIPCIONES VALUES
 ('DWA_DIM_CLIENTE','score','DWA','Score del cliente de 1 a 5 (customers_score); NULL si no tiene');
 
-INSERT INTO MET_LINAJE VALUES
+INSERT INTO MET_LINAJE (tabla, campo, origen_tabla, origen_campo, transformacion, script) VALUES
 ('DWA_DIM_CLIENTE','score','TMP_CUSTOMERS_SCORE','score','por customerID (fila fuera de dominio ya descartada)','3_5_vincular_score.sql');

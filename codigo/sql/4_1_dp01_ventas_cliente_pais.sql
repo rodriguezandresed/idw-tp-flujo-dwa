@@ -56,7 +56,7 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('DP01_VENTAS_CLIENTE_PAIS','flete','Producto de datos','Flete asignado a las ventas'),
 ('DP01_VENTAS_CLIENTE_PAIS','pedidos_tardios','Producto de datos','Pedidos enviados después de la fecha requerida');
 
-INSERT INTO MET_LINAJE VALUES
+INSERT INTO MET_LINAJE (tabla, campo, origen_tabla, origen_campo, transformacion, script) VALUES
 ('DP01_VENTAS_CLIENTE_PAIS','anio','DWA_DIM_TIEMPO','anio','por fecha_pedido_sk; solo 1998','4_1_dp01_ventas_cliente_pais.sql'),
 ('DP01_VENTAS_CLIENTE_PAIS','mes','DWA_DIM_TIEMPO','mes','por fecha_pedido_sk','4_1_dp01_ventas_cliente_pais.sql'),
 ('DP01_VENTAS_CLIENTE_PAIS','nombre_mes','DWA_DIM_TIEMPO','nombre_mes','por fecha_pedido_sk','4_1_dp01_ventas_cliente_pais.sql'),

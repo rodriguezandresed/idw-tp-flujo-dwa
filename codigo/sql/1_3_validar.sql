@@ -230,12 +230,12 @@ FROM aplicables a
 LEFT JOIN errores e ON e.tabla = a.tabla AND lower(e.campo) = lower(a.campo) AND e.tipo_control = a.tipo_control
                     AND (e.tipo_control = 'PK' OR e.regla = a.regla);
 
-INSERT INTO DQM_ERRORES (ingesta, momento, tabla, fila, campo, valor, tipo_control, regla)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'antes', tabla, fila, campo, valor, tipo_control, regla
+INSERT INTO DQM_ERRORES (ingesta, proposito, tabla, fila, campo, valor, tipo_control, regla)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'diagnostico', tabla, fila, campo, valor, tipo_control, regla
 FROM V_ERRORES;
 
-INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'antes', tabla, campo, tipo_control, regla, evaluadas, errores, pct_error
+INSERT INTO DQM_CONTROLES (ingesta, proposito, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'diagnostico', tabla, campo, tipo_control, regla, evaluadas, errores, pct_error
 FROM V_CONTROLES;
 
 INSERT INTO MET_DESCRIPCIONES (tabla, campo, capa, descripcion)

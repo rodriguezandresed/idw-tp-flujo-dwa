@@ -163,7 +163,7 @@ CREATE TABLE TXT_VALORES (
 );
 CREATE INDEX ix_txt_valores_campo ON TXT_VALORES (tabla, campo, valor_limpio);
 CREATE INDEX ix_txt_valores_fila ON TXT_VALORES (tabla, fila);
-INSERT INTO MET_LINAJE
+INSERT INTO MET_LINAJE (tabla, campo, origen_tabla, origen_campo, transformacion, script)
 SELECT 'TXT_VALORES', c.name, 'V_TXT_TIPADO', c.name, 'foto de la vista', '1_3_validar.sql'
 FROM pragma_table_info('TXT_VALORES') c;
 

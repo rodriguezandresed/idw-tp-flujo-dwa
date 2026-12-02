@@ -4,7 +4,7 @@
 -- Para cada campo: el texto 'NULL' o vacío del origen pasa a NULL y se recorta.
 -- Una tabla pasa solo si quedó ACEPTADA en los controles de ingesta de la ingesta en curso
 -- (DQM_DECISIONES). Una fila que todavía tiene un error después de corregir (DQM_ERRORES,
--- momento 'despues') no pasa: procesamiento parcial.
+-- propósito 'filtro') no pasa: procesamiento parcial.
 -- Las fechas se normalizan a 'AAAA-MM-DD HH:MM:SS'. picture y photo quedan como vienen, en
 -- hexadecimal: SQLite 3.37 no tiene unhex() y el DWA no las usa.
 
@@ -48,7 +48,7 @@ FROM TXT_CATEGORIES
 WHERE EXISTS (SELECT 1 FROM DQM_DECISIONES d WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
               AND d.etapa = 'INGESTA' AND d.tabla = 'categories' AND d.decision = 'ACEPTADA')
   AND fila NOT IN (SELECT e.fila FROM DQM_ERRORES e WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
-                   AND e.momento = 'despues' AND e.tabla = 'categories' AND e.fila IS NOT NULL);
+                   AND e.proposito = 'filtro' AND e.tabla = 'categories' AND e.fila IS NOT NULL);
 
 INSERT INTO TMP_CUSTOMERS
 SELECT CASE WHEN customerID IS NULL OR trim(customerID) IN ('', 'NULL') THEN NULL ELSE trim(customerID) END,
@@ -66,7 +66,7 @@ FROM TXT_CUSTOMERS
 WHERE EXISTS (SELECT 1 FROM DQM_DECISIONES d WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
               AND d.etapa = 'INGESTA' AND d.tabla = 'customers' AND d.decision = 'ACEPTADA')
   AND fila NOT IN (SELECT e.fila FROM DQM_ERRORES e WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
-                   AND e.momento = 'despues' AND e.tabla = 'customers' AND e.fila IS NOT NULL);
+                   AND e.proposito = 'filtro' AND e.tabla = 'customers' AND e.fila IS NOT NULL);
 
 INSERT INTO TMP_EMPLOYEES
 SELECT CAST(CASE WHEN employeeID IS NULL OR trim(employeeID) IN ('', 'NULL') THEN NULL ELSE trim(employeeID) END AS INTEGER),
@@ -91,7 +91,7 @@ FROM TXT_EMPLOYEES
 WHERE EXISTS (SELECT 1 FROM DQM_DECISIONES d WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
               AND d.etapa = 'INGESTA' AND d.tabla = 'employees' AND d.decision = 'ACEPTADA')
   AND fila NOT IN (SELECT e.fila FROM DQM_ERRORES e WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
-                   AND e.momento = 'despues' AND e.tabla = 'employees' AND e.fila IS NOT NULL);
+                   AND e.proposito = 'filtro' AND e.tabla = 'employees' AND e.fila IS NOT NULL);
 
 INSERT INTO TMP_EMPLOYEE_TERRITORIES
 SELECT CAST(CASE WHEN employeeid IS NULL OR trim(employeeid) IN ('', 'NULL') THEN NULL ELSE trim(employeeid) END AS INTEGER),
@@ -100,7 +100,7 @@ FROM TXT_EMPLOYEE_TERRITORIES
 WHERE EXISTS (SELECT 1 FROM DQM_DECISIONES d WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
               AND d.etapa = 'INGESTA' AND d.tabla = 'employee_territories' AND d.decision = 'ACEPTADA')
   AND fila NOT IN (SELECT e.fila FROM DQM_ERRORES e WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
-                   AND e.momento = 'despues' AND e.tabla = 'employee_territories' AND e.fila IS NOT NULL);
+                   AND e.proposito = 'filtro' AND e.tabla = 'employee_territories' AND e.fila IS NOT NULL);
 
 INSERT INTO TMP_ORDER_DETAILS
 SELECT CAST(CASE WHEN orderID IS NULL OR trim(orderID) IN ('', 'NULL') THEN NULL ELSE trim(orderID) END AS INTEGER),
@@ -112,7 +112,7 @@ FROM TXT_ORDER_DETAILS
 WHERE EXISTS (SELECT 1 FROM DQM_DECISIONES d WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
               AND d.etapa = 'INGESTA' AND d.tabla = 'order_details' AND d.decision = 'ACEPTADA')
   AND fila NOT IN (SELECT e.fila FROM DQM_ERRORES e WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
-                   AND e.momento = 'despues' AND e.tabla = 'order_details' AND e.fila IS NOT NULL);
+                   AND e.proposito = 'filtro' AND e.tabla = 'order_details' AND e.fila IS NOT NULL);
 
 INSERT INTO TMP_ORDERS
 SELECT CAST(CASE WHEN orderID IS NULL OR trim(orderID) IN ('', 'NULL') THEN NULL ELSE trim(orderID) END AS INTEGER),
@@ -133,7 +133,7 @@ FROM TXT_ORDERS
 WHERE EXISTS (SELECT 1 FROM DQM_DECISIONES d WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
               AND d.etapa = 'INGESTA' AND d.tabla = 'orders' AND d.decision = 'ACEPTADA')
   AND fila NOT IN (SELECT e.fila FROM DQM_ERRORES e WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
-                   AND e.momento = 'despues' AND e.tabla = 'orders' AND e.fila IS NOT NULL);
+                   AND e.proposito = 'filtro' AND e.tabla = 'orders' AND e.fila IS NOT NULL);
 
 INSERT INTO TMP_PRODUCTS
 SELECT CAST(CASE WHEN productID IS NULL OR trim(productID) IN ('', 'NULL') THEN NULL ELSE trim(productID) END AS INTEGER),
@@ -150,7 +150,7 @@ FROM TXT_PRODUCTS
 WHERE EXISTS (SELECT 1 FROM DQM_DECISIONES d WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
               AND d.etapa = 'INGESTA' AND d.tabla = 'products' AND d.decision = 'ACEPTADA')
   AND fila NOT IN (SELECT e.fila FROM DQM_ERRORES e WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
-                   AND e.momento = 'despues' AND e.tabla = 'products' AND e.fila IS NOT NULL);
+                   AND e.proposito = 'filtro' AND e.tabla = 'products' AND e.fila IS NOT NULL);
 
 INSERT INTO TMP_REGIONS
 SELECT CAST(CASE WHEN regionid IS NULL OR trim(regionid) IN ('', 'NULL') THEN NULL ELSE trim(regionid) END AS INTEGER),
@@ -159,7 +159,7 @@ FROM TXT_REGIONS
 WHERE EXISTS (SELECT 1 FROM DQM_DECISIONES d WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
               AND d.etapa = 'INGESTA' AND d.tabla = 'regions' AND d.decision = 'ACEPTADA')
   AND fila NOT IN (SELECT e.fila FROM DQM_ERRORES e WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
-                   AND e.momento = 'despues' AND e.tabla = 'regions' AND e.fila IS NOT NULL);
+                   AND e.proposito = 'filtro' AND e.tabla = 'regions' AND e.fila IS NOT NULL);
 
 INSERT INTO TMP_SHIPPERS
 SELECT CAST(CASE WHEN shipperid IS NULL OR trim(shipperid) IN ('', 'NULL') THEN NULL ELSE trim(shipperid) END AS INTEGER),
@@ -169,7 +169,7 @@ FROM TXT_SHIPPERS
 WHERE EXISTS (SELECT 1 FROM DQM_DECISIONES d WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
               AND d.etapa = 'INGESTA' AND d.tabla = 'shippers' AND d.decision = 'ACEPTADA')
   AND fila NOT IN (SELECT e.fila FROM DQM_ERRORES e WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
-                   AND e.momento = 'despues' AND e.tabla = 'shippers' AND e.fila IS NOT NULL);
+                   AND e.proposito = 'filtro' AND e.tabla = 'shippers' AND e.fila IS NOT NULL);
 
 INSERT INTO TMP_SUPPLIERS
 SELECT CAST(CASE WHEN supplierID IS NULL OR trim(supplierID) IN ('', 'NULL') THEN NULL ELSE trim(supplierID) END AS INTEGER),
@@ -188,7 +188,7 @@ FROM TXT_SUPPLIERS
 WHERE EXISTS (SELECT 1 FROM DQM_DECISIONES d WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
               AND d.etapa = 'INGESTA' AND d.tabla = 'suppliers' AND d.decision = 'ACEPTADA')
   AND fila NOT IN (SELECT e.fila FROM DQM_ERRORES e WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
-                   AND e.momento = 'despues' AND e.tabla = 'suppliers' AND e.fila IS NOT NULL);
+                   AND e.proposito = 'filtro' AND e.tabla = 'suppliers' AND e.fila IS NOT NULL);
 
 INSERT INTO TMP_TERRITORIES
 SELECT CASE WHEN territoryid IS NULL OR trim(territoryid) IN ('', 'NULL') THEN NULL ELSE trim(territoryid) END,
@@ -198,13 +198,13 @@ FROM TXT_TERRITORIES
 WHERE EXISTS (SELECT 1 FROM DQM_DECISIONES d WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
               AND d.etapa = 'INGESTA' AND d.tabla = 'territories' AND d.decision = 'ACEPTADA')
   AND fila NOT IN (SELECT e.fila FROM DQM_ERRORES e WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
-                   AND e.momento = 'despues' AND e.tabla = 'territories' AND e.fila IS NOT NULL);
+                   AND e.proposito = 'filtro' AND e.tabla = 'territories' AND e.fila IS NOT NULL);
 
 -- Huella: filas leídas de TXT_, escritas en TMP_ y rechazadas por error residual (solo tablas con datos).
 INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), '1_6_tmp.sql', 'TXT_' || upper(t), 'TMP_' || upper(t), 'CARGA', l, e,
        (SELECT count(DISTINCT fila) FROM DQM_ERRORES
-        WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND momento = 'despues' AND tabla = t)
+        WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND proposito = 'filtro' AND tabla = t)
 FROM (
               SELECT 'categories' t, (SELECT count(*) FROM TXT_CATEGORIES) l, (SELECT count(*) FROM TMP_CATEGORIES) e
     UNION ALL SELECT 'customers', (SELECT count(*) FROM TXT_CUSTOMERS), (SELECT count(*) FROM TMP_CUSTOMERS)

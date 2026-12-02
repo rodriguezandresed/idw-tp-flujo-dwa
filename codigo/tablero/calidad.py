@@ -12,9 +12,11 @@ with st.sidebar:
     st.caption("Ingesta1: carga inicial de 11 tablas. Ingesta2: novedades, customers_score y world-data.")
 
 # ---------------------------------------------------------------- datos
-antes = int(q("SELECT count(*) n FROM DQM_ERRORES WHERE ingesta = ? AND momento = 'antes'", (ingesta,))["n"][0])
-quedan = int(q("""SELECT count(*) n FROM DQM_ERRORES WHERE ingesta = ? AND momento = 'despues'""", (ingesta,))["n"][0])
-avisos = int(q("SELECT count(*) n FROM DQM_ERRORES WHERE ingesta = ? AND momento = 'aviso'", (ingesta,))["n"][0])
+# Propósito de cada control (DQM_ERRORES.proposito), con el nombre que muestra el tablero.
+ETIQUETAS = {"diagnostico": "Diagnóstico", "filtro": "Filtro", "informativo": "Informativo"}
+antes = int(q("SELECT count(*) n FROM DQM_ERRORES WHERE ingesta = ? AND proposito = 'diagnostico'", (ingesta,))["n"][0])
+quedan = int(q("""SELECT count(*) n FROM DQM_ERRORES WHERE ingesta = ? AND proposito = 'filtro'""", (ingesta,))["n"][0])
+avisos = int(q("SELECT count(*) n FROM DQM_ERRORES WHERE ingesta = ? AND proposito = 'informativo'", (ingesta,))["n"][0])
 corr = q("SELECT regla, tabla, clave, campo, valor_anterior, valor_nuevo, evidencia FROM DQM_CORRECCIONES WHERE ingesta = ?",
          (ingesta,))
 dec = q("""SELECT tabla, min(decision = 'ACEPTADA') aceptada FROM DQM_DECISIONES
@@ -86,17 +88,17 @@ with izq:
         y=alt.Y("tabla:N", sort=orden), x="leidas:Q", text=alt.Text("leidas:Q", format=",d"))
     e.mostrar(barras + texto, 360)
 with der:
-    e.seccion("Errores antes y después de corregir", "Valores que fallaron cada tipo de control.")
-    err = q("""SELECT tipo_control AS control, momento, count(*) AS errores FROM DQM_ERRORES
-               WHERE ingesta = ? GROUP BY tipo_control, momento""", (ingesta,))
-    err["momento"] = err["momento"].map({"antes": "Antes", "despues": "Después", "aviso": "Aviso"})
+    e.seccion("Errores antes y después de corregir", "Valores que fallaron cada tipo de control. Diagnóstico: los datos como llegan. Filtro: después de corregir; la fila no pasa. Informativo: no bloquea.")
+    err = q("""SELECT tipo_control AS control, proposito, count(*) AS errores FROM DQM_ERRORES
+               WHERE ingesta = ? GROUP BY tipo_control, proposito""", (ingesta,))
+    err["proposito"] = err["proposito"].map(ETIQUETAS)
     e.mostrar(alt.Chart(err).mark_bar(cornerRadiusEnd=3).encode(
         y=alt.Y("control:N", title=None, sort="-x"),
-        yOffset=alt.YOffset("momento:N", sort=["Antes", "Después", "Aviso"]),
+        yOffset=alt.YOffset("proposito:N", sort=list(ETIQUETAS.values())),
         x=alt.X("errores:Q", title="Valores con error"),
-        color=alt.Color("momento:N", title=None, sort=["Antes", "Después", "Aviso"],
-                        scale=alt.Scale(domain=["Antes", "Después", "Aviso"], range=[e.AMBAR, e.ROJO, e.GRIS])),
-        tooltip=["control", "momento", "errores"]), 360)
+        color=alt.Color("proposito:N", title=None, sort=list(ETIQUETAS.values()),
+                        scale=alt.Scale(domain=list(ETIQUETAS.values()), range=[e.AMBAR, e.ROJO, e.GRIS])),
+        tooltip=["control", alt.Tooltip("proposito:N", title="propósito"), "errores"]), 360)
 
 # ---------------------------------------------------------------- correcciones
 if not corr.empty:
@@ -134,8 +136,8 @@ st.dataframe(piv.drop(columns="aceptada").rename(columns={"tabla": "Tabla"}), hi
 e.seccion("Detalle", "Todo lo que guarda el DQM de esta ingesta.")
 tabs = st.tabs(["Errores", "Correcciones", "Perfilado", "Ejecuciones y huellas", "Memoria"])
 with tabs[0]:
-    det = q("""SELECT momento, tabla, fila, campo, valor, tipo_control, regla FROM DQM_ERRORES
-               WHERE ingesta = ? ORDER BY momento, tabla, fila""", (ingesta,))
+    det = q("""SELECT proposito, tabla, fila, campo, valor, tipo_control, regla FROM DQM_ERRORES
+               WHERE ingesta = ? ORDER BY proposito, tabla, fila""", (ingesta,))
     if det.empty:
         st.info("Sin errores en esta ingesta.")
     else:

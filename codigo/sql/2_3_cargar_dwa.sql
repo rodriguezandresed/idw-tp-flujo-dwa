@@ -216,20 +216,20 @@ FROM DWA_DIM_CLIENTE;
 -- Aviso de coherencia: la novedad cambia la ciudad pero conserva el código postal (ALFKI y
 -- ANATR en la Ingesta2). No hay otra fuente para decidir cuál es el dato correcto: la novedad
 -- manda y la incoherencia queda informada. No bloquea.
-INSERT INTO DQM_ERRORES (ingesta, momento, tabla, fila, campo, valor, tipo_control, regla)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'aviso', 'customers', NULL, 'city', s.k, 'COHERENCIA',
+INSERT INTO DQM_ERRORES (ingesta, proposito, tabla, fila, campo, valor, tipo_control, regla)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'informativo', 'customers', NULL, 'city', s.k, 'COHERENCIA',
        'cambia la ciudad (' || o.ciudad || ' → ' || s.ciudad || ') y conserva el código postal ' || s.codigo_postal
 FROM s_cliente s JOIN o_cliente o ON o.k = s.k
 WHERE s.ciudad IS NOT o.ciudad AND s.codigo_postal IS o.codigo_postal;
-INSERT INTO DQM_ERRORES (ingesta, momento, tabla, fila, campo, valor, tipo_control, regla)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'aviso', 'customers', NULL, 'companyName', s.k, 'COHERENCIA',
+INSERT INTO DQM_ERRORES (ingesta, proposito, tabla, fila, campo, valor, tipo_control, regla)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'informativo', 'customers', NULL, 'companyName', s.k, 'COHERENCIA',
        'cambia la razón social (' || o.empresa || ' → ' || s.empresa || ') y conserva contacto, dirección y teléfono'
 FROM s_cliente s JOIN o_cliente o ON o.k = s.k
 WHERE s.empresa IS NOT o.empresa AND s.contacto IS o.contacto
   AND s.direccion IS o.direccion AND s.telefono IS o.telefono;
-INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
+INSERT INTO DQM_CONTROLES (ingesta, proposito, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
 SELECT * FROM (
-    SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'aviso', 'customers', 'city', 'COHERENCIA', 'ciudad nueva con el mismo código postal',
+    SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'informativo', 'customers', 'city', 'COHERENCIA', 'ciudad nueva con el mismo código postal',
            count(*) AS evaluadas, count(*) FILTER (WHERE s.ciudad IS NOT o.ciudad AND s.codigo_postal IS o.codigo_postal),
            round(100.0 * count(*) FILTER (WHERE s.ciudad IS NOT o.ciudad AND s.codigo_postal IS o.codigo_postal) / count(*), 2)
     FROM s_cliente s JOIN o_cliente o ON o.k = s.k) AS r
@@ -436,14 +436,14 @@ FROM (SELECT 'ALTA' AS accion, (SELECT count(*) FROM DWA_FACT_VENTAS WHERE inges
 WHERE (SELECT count(*) FROM s_venta) > 0 AND (accion = 'ALTA' OR n > 0);
 -- Una línea cuyo pedido o producto no está en el DWA no entra al hecho: queda rechazada y
 -- registrada, en lugar de perderse en el JOIN (con estos datos son 0).
-INSERT INTO DQM_ERRORES (ingesta, momento, tabla, fila, campo, valor, tipo_control, regla)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'despues', 'order_details', NULL, 'orderID|productID', s.k, 'RI_INTEGRACION', 'pedido y producto en el DWA'
+INSERT INTO DQM_ERRORES (ingesta, proposito, tabla, fila, campo, valor, tipo_control, regla)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'filtro', 'order_details', NULL, 'orderID|productID', s.k, 'RI_INTEGRACION', 'pedido y producto en el DWA'
 FROM s_venta s
 WHERE s.k NOT IN (SELECT CAST(f.pedido_id AS VARCHAR) || '|' || CAST(p.producto_id AS VARCHAR)
                   FROM DWA_FACT_VENTAS f JOIN DWA_DIM_PRODUCTO p ON p.producto_sk = f.producto_sk);
 UPDATE DQM_PROCESOS
 SET filas_rechazadas = (SELECT count(*) FROM DQM_ERRORES WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND tabla = 'order_details'
-                        AND tipo_control = 'RI_INTEGRACION' AND momento = 'despues')
+                        AND tipo_control = 'RI_INTEGRACION' AND proposito = 'filtro')
 WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND destino = 'DWA_FACT_VENTAS' AND accion = 'ALTA';
 -- Las claves de la cabecera se copian del hecho de pedidos a todas sus líneas, así un
 -- pedido modificado (otro cliente, otra fecha, otro destino) arrastra a sus líneas (paso 9g).
@@ -468,15 +468,15 @@ SELECT b.fila, lower(trim(b.tabla)) AS tabla, trim(b.clave) AS clave,
        EXISTS (SELECT 1 FROM V_CLAVES_DWA k WHERE k.tabla = lower(trim(b.tabla)) AND k.valor = trim(b.clave)) AS existe
 FROM TXT_BAJAS b;
 
-INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
+INSERT INTO DQM_CONTROLES (ingesta, proposito, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
 SELECT * FROM (
-    SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'antes', 'bajas', 'clave', 'BAJA', 'tabla con baja lógica y clave existente en el DWA', count(*) AS evaluadas,
+    SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'filtro', 'bajas', 'clave', 'BAJA', 'tabla con baja lógica y clave existente en el DWA', count(*) AS evaluadas,
            count(*) FILTER (WHERE entidad IS NULL OR NOT existe),
            round(100.0 * count(*) FILTER (WHERE entidad IS NULL OR NOT existe) / count(*), 2)
     FROM s_baja) AS r
 WHERE r.evaluadas > 0;
-INSERT INTO DQM_ERRORES (ingesta, momento, tabla, fila, campo, valor, tipo_control, regla)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'antes', tabla, fila, 'clave', clave, 'BAJA', 'tabla con baja lógica y clave existente en el DWA'
+INSERT INTO DQM_ERRORES (ingesta, proposito, tabla, fila, campo, valor, tipo_control, regla)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'filtro', tabla, fila, 'clave', clave, 'BAJA', 'tabla con baja lógica y clave existente en el DWA'
 FROM s_baja WHERE entidad IS NULL OR NOT existe;
 
 DROP VIEW IF EXISTS s_baja_ok;

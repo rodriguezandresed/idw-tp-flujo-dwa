@@ -77,7 +77,7 @@ WHERE a.descripcion IS NULL AND (a.tabla LIKE 'TXT\_%' ESCAPE '\' OR a.tabla LIK
 -- Linaje generado del catálogo (paso 5). Lo escrito a mano junto a cada carga no se pisa.
 -- TXT_ <- archivo: el campo de origen es el encabezado del archivo en la misma posición
 -- (MET_ENCABEZADOS), así se ve el renombre de world-data.
-INSERT INTO MET_LINAJE
+INSERT INTO MET_LINAJE (tabla, campo, origen_tabla, origen_campo, transformacion, script)
 SELECT c.tabla, c.campo,
        (SELECT group_concat(origen, ' / ') FROM (SELECT DISTINCT p.origen FROM DQM_PROCESOS p
                                                 WHERE p.destino = c.tabla AND p.accion = 'CARGA' ORDER BY p.origen)),
@@ -91,7 +91,7 @@ WHERE c.tabla IN (SELECT destino FROM DQM_PROCESOS WHERE destino LIKE 'TXT\_%' E
   AND NOT EXISTS (SELECT 1 FROM MET_LINAJE l WHERE l.tabla = c.tabla AND l.campo = c.campo);
 
 -- TMP_ <- TXT_ (mismos nombres).
-INSERT INTO MET_LINAJE
+INSERT INTO MET_LINAJE (tabla, campo, origen_tabla, origen_campo, transformacion, script)
 SELECT c.tabla, c.campo, 'TXT_' || substr(c.tabla, 5), c.campo,
        CASE WHEN f.tipo IS NULL THEN 'directo'
             ELSE '''NULL'' y vacío → NULL, y CAST a ' || f.tipo END,
@@ -102,7 +102,7 @@ WHERE c.tabla IN (SELECT destino FROM DQM_PROCESOS WHERE destino LIKE 'TMP\_%' E
   AND NOT EXISTS (SELECT 1 FROM MET_LINAJE l WHERE l.tabla = c.tabla AND l.campo = c.campo);
 
 -- Campos de control del DWA y claves subrogadas propias.
-INSERT INTO MET_LINAJE
+INSERT INTO MET_LINAJE (tabla, campo, origen_tabla, origen_campo, transformacion, script)
 SELECT c.tabla, c.campo, NULL, NULL,
        CASE c.campo WHEN 'ingesta_alta' THEN 'ingesta en curso al dar de alta (DQM_CONTEXTO)'
                     WHEN 'ingesta_modif' THEN 'ingesta en curso al modificar o dar de baja (DQM_CONTEXTO)'
@@ -112,7 +112,7 @@ SELECT c.tabla, c.campo, NULL, NULL,
 FROM columnas c
 WHERE c.tabla LIKE 'DWA\_%' ESCAPE '\' AND c.tipo_objeto = 'TABLA'
   AND (c.campo IN ('ingesta_alta', 'ingesta_modif', 'activo')
-       OR (c.tabla LIKE 'DWA\_DIM\_%' ESCAPE '\' AND c.posicion = 0 AND c.campo LIKE '%\_sk' ESCAPE '\'))
+       OR (c.tabla LIKE 'DWA\_%' ESCAPE '\' AND c.tabla <> 'DWA_DIM_TIEMPO' AND c.posicion = 0 AND c.campo LIKE '%\_sk' ESCAPE '\'))
   AND NOT EXISTS (SELECT 1 FROM MET_LINAJE l WHERE l.tabla = c.tabla AND l.campo = c.campo);
 
 DROP VIEW columnas;

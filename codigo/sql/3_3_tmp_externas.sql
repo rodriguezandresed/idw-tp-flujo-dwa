@@ -32,7 +32,7 @@ FROM TXT_CUSTOMERS_SCORE
 WHERE EXISTS (SELECT 1 FROM DQM_DECISIONES d WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
               AND d.etapa = 'INGESTA' AND d.tabla = 'customers_score' AND d.decision = 'ACEPTADA')
   AND fila NOT IN (SELECT e.fila FROM DQM_ERRORES e WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
-                   AND e.momento = 'despues' AND e.tabla = 'customers_score' AND e.fila IS NOT NULL);
+                   AND e.proposito = 'filtro' AND e.tabla = 'customers_score' AND e.fila IS NOT NULL);
 
 INSERT INTO TMP_WORLD_DATA
 SELECT CASE WHEN pais IS NULL OR trim(pais) IN ('', 'NULL') THEN NULL ELSE trim(pais) END,
@@ -51,12 +51,12 @@ FROM TXT_WORLD_DATA
 WHERE EXISTS (SELECT 1 FROM DQM_DECISIONES d WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
               AND d.etapa = 'INGESTA' AND d.tabla = 'world_data' AND d.decision = 'ACEPTADA')
   AND fila NOT IN (SELECT e.fila FROM DQM_ERRORES e WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
-                   AND e.momento = 'despues' AND e.tabla = 'world_data' AND e.fila IS NOT NULL);
+                   AND e.proposito = 'filtro' AND e.tabla = 'world_data' AND e.fila IS NOT NULL);
 
 INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), '3_3_tmp_externas.sql', o, d, 'CARGA', l, e,
        (SELECT count(DISTINCT fila) FROM DQM_ERRORES
-        WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND momento = 'despues' AND tabla = lower(substr(o, 5)))
+        WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND proposito = 'filtro' AND tabla = lower(substr(o, 5)))
 FROM (
               SELECT 'TXT_CUSTOMERS_SCORE' o, 'TMP_CUSTOMERS_SCORE' d, (SELECT count(*) FROM TXT_CUSTOMERS_SCORE) l, (SELECT count(*) FROM TMP_CUSTOMERS_SCORE) e
     UNION ALL SELECT 'TXT_WORLD_DATA', 'TMP_WORLD_DATA', (SELECT count(*) FROM TXT_WORLD_DATA), (SELECT count(*) FROM TMP_WORLD_DATA)

@@ -74,12 +74,12 @@ def estrella():
     ax.axis("off")
     hechos = {
         "V": (0.3, 3.3, 6.4, 4.7, "DWA_FACT_VENTAS",
-              "grano: línea de pedido\n\npedido_id (degenerada) · producto_sk\ncliente_sk · empleado_sk\n"
+              "grano: línea de pedido\n\nventa_sk · pedido_id (degenerada) · producto_sk\ncliente_sk · empleado_sk\n"
               "transportista_sk · destino_sk · pais_envio_sk\nfecha_pedido_sk · fecha_envio_sk\n\n"
               "precio_unitario · cantidad · descuento\n"
               "importe_bruto* · importe_neto* · flete_asignado*\ndias_entrega* · entrega_tardia*"),
         "P": (7.3, 3.3, 6.4, 4.7, "DWA_FACT_PEDIDOS",
-              "grano: pedido\n\npedido_id (degenerada) · cliente_sk\nempleado_sk · transportista_sk · destino_sk\n"
+              "grano: pedido\n\npedido_sk · pedido_id (degenerada) · cliente_sk\nempleado_sk · transportista_sk · destino_sk\n"
               "pais_envio_sk · fecha_pedido_sk\nfecha_requerida_sk · fecha_envio_sk\n\nflete · activo\n"
               "cantidad_lineas* · unidades* · importe_bruto*\nimporte_total* · dias_entrega* · entrega_tardia*"),
     }
@@ -226,7 +226,7 @@ def der_dqm():
     ], [
         ("DQM_DECISIONES", "DQM_PROCESOS", "ingesta, tabla\n(filas rechazadas)"),
         ("DQM_DECISIONES", "DQM_CONTROLES", "ingesta, tabla"),
-        ("DQM_ERRORES", "DQM_CONTROLES", "ingesta, momento,\ntabla, campo,\ntipo_control"),
+        ("DQM_ERRORES", "DQM_CONTROLES", "ingesta, proposito,\ntabla, campo,\ntipo_control"),
         ("DQM_CORRECCIONES", "DQM_ERRORES", "ingesta, tabla,\nfila, campo"),
     ], "Todas las tablas llevan la ingesta de DQM_CONTEXTO. DQM_LOG y DQM_PROCESOS se\n"
        "relacionan con MET_SCRIPTS por script. Sin claves foráneas declaradas: las\n"
