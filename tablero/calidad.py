@@ -13,9 +13,9 @@ ingesta = st.sidebar.radio("Ingesta", [1, 2], format_func=lambda i: f"Ingesta{i}
 antes = q("SELECT count(*) n FROM DQM_ERRORES WHERE ingesta = ? AND momento = 'antes'", (ingesta,))["n"][0]
 corr = q("SELECT count(*) n FROM DQM_CORRECCIONES WHERE ingesta = ?", (ingesta,))["n"][0]
 # Una tabla queda aceptada si pasó los controles de ingesta y los de integración.
-dec = q("""SELECT tabla, bool_and(decision = 'ACEPTADA') aceptada FROM DQM_DECISIONES
+dec = q("""SELECT tabla, min(decision = 'ACEPTADA') aceptada FROM DQM_DECISIONES
            WHERE ingesta = ? AND etapa IN ('INGESTA', 'INTEGRACION') GROUP BY tabla""", (ingesta,))
-global_ = q("""SELECT any_value(decision) d FROM DQM_DECISIONES
+global_ = q("""SELECT max(decision) d FROM DQM_DECISIONES
                WHERE ingesta = ? AND etapa = 'INGESTA_GLOBAL'""", (ingesta,))["d"][0]
 rech = q("""SELECT coalesce(sum(filas_rechazadas), 0) n FROM DQM_PROCESOS
             WHERE ingesta = ? AND script IN ('15_tmp.sql', '32_tmp_externas.sql')""", (ingesta,))["n"][0]
@@ -38,7 +38,7 @@ with tabs[0]:
 
 with tabs[1]:
     err = q("""SELECT momento, tabla, campo, tipo_control, regla, count(*) errores FROM DQM_ERRORES
-               WHERE ingesta = ? GROUP BY ALL ORDER BY errores DESC""", (ingesta,))
+               WHERE ingesta = ? GROUP BY momento, tabla, campo, tipo_control, regla ORDER BY errores DESC""", (ingesta,))
     if err.empty:
         st.info("Sin errores en esta ingesta.")
     else:
@@ -78,7 +78,7 @@ with tabs[4]:
 
 with tabs[5]:
     st.subheader("Ejecuciones")
-    st.dataframe(q("""SELECT log_id, script, inicio, fin, date_diff('millisecond', inicio, fin) ms, resultado, mensaje
+    st.dataframe(q("""SELECT log_id, script, inicio, fin, CAST(round((julianday(fin) - julianday(inicio)) * 86400000) AS INTEGER) ms, resultado, mensaje
                       FROM DQM_LOG WHERE ingesta = ? ORDER BY log_id""", (ingesta,)),
                  hide_index=True, width="stretch")
     st.subheader("Huella de procesos")

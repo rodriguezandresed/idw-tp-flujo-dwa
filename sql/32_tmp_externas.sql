@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS TMP_CUSTOMERS_SCORE (customerID VARCHAR PRIMARY KEY, 
 CREATE TABLE IF NOT EXISTS TMP_WORLD_DATA (
     pais            VARCHAR PRIMARY KEY,
     abreviatura     VARCHAR,
-    poblacion       BIGINT,
+    poblacion       INTEGER,
     superficie_km2  DOUBLE,
     densidad        DOUBLE,
     pbi             DOUBLE,
@@ -21,19 +21,37 @@ CREATE TABLE IF NOT EXISTS TMP_WORLD_DATA (
     moneda          VARCHAR
 );
 
--- num(x): texto con formato ($, separador de miles, %, espacios) a número.
-CREATE OR REPLACE MACRO num(x) AS TRY_CAST(regexp_replace(nn(x), '[$,%\s]', '', 'g') AS DOUBLE);
-
+-- Números con formato ($, separador de miles, %, espacios): se quitan esos signos y se lee el número.
+-- Pasan solo las tablas aceptadas y las filas sin error residual, como en 15_tmp.sql.
 DELETE FROM TMP_CUSTOMERS_SCORE;
 DELETE FROM TMP_WORLD_DATA;
 
 INSERT INTO TMP_CUSTOMERS_SCORE
-SELECT nn(customerID), CAST(nn(score) AS INTEGER) FROM TXT_CUSTOMERS_SCORE WHERE acepta('customers_score') AND NOT rechazada('customers_score', fila);
+SELECT CASE WHEN customerID IS NULL OR trim(customerID) IN ('', 'NULL') THEN NULL ELSE trim(customerID) END, CAST(CASE WHEN score IS NULL OR trim(score) IN ('', 'NULL') THEN NULL ELSE trim(score) END AS INTEGER)
+FROM TXT_CUSTOMERS_SCORE
+WHERE EXISTS (SELECT 1 FROM DQM_DECISIONES d WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
+              AND d.etapa = 'INGESTA' AND d.tabla = 'customers_score' AND d.decision = 'ACEPTADA')
+  AND fila NOT IN (SELECT e.fila FROM DQM_ERRORES e WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
+                   AND e.momento = 'despues' AND e.tabla = 'customers_score' AND e.fila IS NOT NULL);
 
 INSERT INTO TMP_WORLD_DATA
-SELECT nn(pais), nn(abreviatura), CAST(num(poblacion) AS BIGINT), num(superficie_km2), num(densidad), num(pbi),
-       num(tasa_desempleo), num(esperanza_vida), num(latitud), num(longitud), nn(capital), nn(moneda)
-FROM TXT_WORLD_DATA WHERE acepta('world_data') AND NOT rechazada('world_data', fila);
+SELECT CASE WHEN pais IS NULL OR trim(pais) IN ('', 'NULL') THEN NULL ELSE trim(pais) END,
+       CASE WHEN abreviatura IS NULL OR trim(abreviatura) IN ('', 'NULL') THEN NULL ELSE trim(abreviatura) END,
+       CAST(CAST(nullif(replace(replace(replace(replace(replace(trim(poblacion), '$', ''), ',', ''), '%', ''), ' ', ''), char(160), ''), '') AS REAL) AS INTEGER),
+       CAST(nullif(replace(replace(replace(replace(replace(trim(superficie_km2), '$', ''), ',', ''), '%', ''), ' ', ''), char(160), ''), '') AS REAL),
+       CAST(nullif(replace(replace(replace(replace(replace(trim(densidad), '$', ''), ',', ''), '%', ''), ' ', ''), char(160), ''), '') AS REAL),
+       CAST(nullif(replace(replace(replace(replace(replace(trim(pbi), '$', ''), ',', ''), '%', ''), ' ', ''), char(160), ''), '') AS REAL),
+       CAST(nullif(replace(replace(replace(replace(replace(trim(tasa_desempleo), '$', ''), ',', ''), '%', ''), ' ', ''), char(160), ''), '') AS REAL),
+       CAST(nullif(replace(replace(replace(replace(replace(trim(esperanza_vida), '$', ''), ',', ''), '%', ''), ' ', ''), char(160), ''), '') AS REAL),
+       CAST(nullif(replace(replace(replace(replace(replace(trim(latitud), '$', ''), ',', ''), '%', ''), ' ', ''), char(160), ''), '') AS REAL),
+       CAST(nullif(replace(replace(replace(replace(replace(trim(longitud), '$', ''), ',', ''), '%', ''), ' ', ''), char(160), ''), '') AS REAL),
+       CASE WHEN capital IS NULL OR trim(capital) IN ('', 'NULL') THEN NULL ELSE trim(capital) END,
+       CASE WHEN moneda IS NULL OR trim(moneda) IN ('', 'NULL') THEN NULL ELSE trim(moneda) END
+FROM TXT_WORLD_DATA
+WHERE EXISTS (SELECT 1 FROM DQM_DECISIONES d WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
+              AND d.etapa = 'INGESTA' AND d.tabla = 'world_data' AND d.decision = 'ACEPTADA')
+  AND fila NOT IN (SELECT e.fila FROM DQM_ERRORES e WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
+                   AND e.momento = 'despues' AND e.tabla = 'world_data' AND e.fila IS NOT NULL);
 
 INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), '32_tmp_externas.sql', o, d, 'CARGA', l, e,

@@ -13,7 +13,7 @@ CREATE TABLE MET_ENTIDADES (
     capa                   VARCHAR,
     tipo                   VARCHAR,       -- TABLA | VISTA
     descripcion            VARCHAR,
-    filas_estimadas        BIGINT,        -- estimación del catálogo de DuckDB (cuenta filas borradas)
+    filas                  BIGINT,        -- filas al cierre de la ingesta (ANALYZE, sqlite_stat1)
     ingesta_actualizacion  INTEGER
 );
 
@@ -210,6 +210,26 @@ INSERT INTO MET_RESPONSABLES VALUES
 ('customers_score', 'Proveedor del score'),
 ('world_data', 'Proveedor de world-data');
 
+-- Archivos de origen de cada ingesta y la tabla TXT_ a la que se bajan. SQLite no lee CSV
+-- desde SQL: run.py baja cada archivo de esta tabla a su TXT_, en texto y por posición de
+-- columna, y deja la huella en DQM_PROCESOS. opcional = el archivo puede no venir (bajas.csv).
+CREATE TABLE MET_ARCHIVOS (
+    ingesta    INTEGER NOT NULL,
+    archivo    VARCHAR NOT NULL,
+    separador  VARCHAR NOT NULL,
+    tabla_txt  VARCHAR NOT NULL,
+    opcional   BOOLEAN NOT NULL DEFAULT 0,
+    PRIMARY KEY (ingesta, archivo)
+);
+
+-- Encabezado original de cada archivo, por posición (lo escribe run.py al bajarlo).
+CREATE TABLE MET_ENCABEZADOS (
+    archivo     VARCHAR NOT NULL,
+    posicion    INTEGER NOT NULL,
+    encabezado  VARCHAR NOT NULL,
+    PRIMARY KEY (archivo, posicion)
+);
+
 -- Linaje campo por campo: de qué tabla y campo sale cada campo de TXT_, TMP_, DWA_ y DP01_.
 -- TXT_ <- CSV y TMP_ <- TXT_ se generan del catálogo en 90_metadata.sql (mismos nombres);
 -- DWA_ y DP01_ se escriben junto al script que los carga. origen_tabla NULL = lo genera el proceso.
@@ -238,7 +258,9 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('MET_FORMATO','*','Metadata','Reglas de validación por campo de origen: tipo, nulos, PK, FK y dominio'),
 ('MET_PAISES','*','Metadata','Equivalencias de nombre de país entre fuentes'),
 ('MET_PAISES_CP5','*','Metadata','Países con código postal de 5 dígitos'),
-('MET_LINAJE','*','Metadata','Linaje de cada campo de TXT_, TMP_, DWA_ y DP01_: origen, transformación y script');
+('MET_LINAJE','*','Metadata','Linaje de cada campo de TXT_, TMP_, DWA_ y DP01_: origen, transformación y script'),
+('MET_ARCHIVOS','*','Metadata','Archivos de origen de cada ingesta, con separador y tabla TXT_ de destino'),
+('MET_ENCABEZADOS','*','Metadata','Encabezado original de cada archivo de origen, por posición');
 
 -- Campos del DQM y de la Metadata. tabla '*' = descripción común a todos los campos con ese nombre.
 INSERT INTO MET_DESCRIPCIONES VALUES
@@ -291,7 +313,14 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('DQM_ERRORES','campo','DQM','Campo con el error (en PK, los campos de la clave)'),
 ('MET_SCRIPTS','etapa','Metadata','Etapa de la consigna a la que pertenece el script'),
 ('MET_ENTIDADES','tipo','Metadata','TABLA o VISTA'),
-('MET_ENTIDADES','filas_estimadas','Metadata','Filas según el catálogo de DuckDB (estimación: incluye filas borradas)'),
+('MET_ENTIDADES','filas','Metadata','Filas de la tabla al cierre de la ingesta (ANALYZE)'),
+('MET_ARCHIVOS','archivo','Metadata','Ruta del archivo desde la carpeta del TP'),
+('MET_ARCHIVOS','separador','Metadata','Separador de campos del archivo'),
+('MET_ARCHIVOS','tabla_txt','Metadata','Tabla TXT_ a la que se baja'),
+('MET_ARCHIVOS','opcional','Metadata','El archivo puede no venir en la ingesta'),
+('MET_ENCABEZADOS','archivo','Metadata','Ruta del archivo'),
+('MET_ENCABEZADOS','posicion','Metadata','Posición de la columna en el archivo, desde 1'),
+('MET_ENCABEZADOS','encabezado','Metadata','Nombre de la columna en el archivo'),
 ('MET_ATRIBUTOS','tipo','Metadata','Tipo de dato del campo'),
 ('MET_FORMATO','tipo','Metadata','Tipo destino en TMP_'),
 ('MET_FORMATO','nulo_permitido','Metadata','El campo admite nulos'),

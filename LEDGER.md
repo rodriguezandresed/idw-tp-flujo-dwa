@@ -17,12 +17,13 @@ Leyenda: `[ ]` pendiente · `[x]` hecho · `[?]` decisión abierta (a revisar ju
 | `Datos-20261119/ingesta2/ingesta2/*.csv` | Ingesta2: 4 novedades + `customers_score` + `world-data-2023` |
 | `Datos-20261119/northwind-er-diagram.png` | DER de origen |
 | `informe-idw.Rmd` / `.pdf` | Informe (esqueleto por etapas) |
-| `run.py` | Orquestador: corre `sql/` en orden sobre `dwa.duckdb` (desde cero), registra `DQM_LOG` y `MET_SCRIPTS` |
+| `run.py` | Orquestador: corre `sql/` en orden sobre `dwa.sqlite` (desde cero), baja los CSV de `MET_ARCHIVOS` a `TXT_`, registra `DQM_LOG` y `MET_SCRIPTS` |
 | `sql/*.sql` | Un script por tarea; cabecera `-- Etapa:` y `-- Descripción:` |
 | `tests.py` | Tests de aceptación de §5 |
 | `tablero/` | Tableros Streamlit: `app.py` (navegación), `ventas.py` (DP01, paso 13a), `calidad.py` (DQM, paso 13b) |
-| `requirements.txt` | `duckdb` y `streamlit` con versión fija |
-| `dwa.duckdb` | Generada por `run.py` (no se versiona) |
+| `requirements.txt` | `streamlit` con versión fija (SQLite viene con Python) |
+| `dwa.sqlite` | Generada por `run.py` (no se versiona); se abre con SQLiteStudio |
+| `origen_csv.py` | Baja los CSV originales a `origen.sqlite` para comparar contra el flujo en SQLiteStudio; no es parte de la entrega |
 | `LEDGER.md` | Este archivo |
 
 Cómo correr (desde `tp/`):
@@ -65,7 +66,8 @@ streamlit run tablero/app.py
 | Incidencias por área (30/11/2026) | Pedido de Andrés: un tablero para avisar a cada área dueña del dato qué revisar o corregir en su sistema. **`MET_RESPONSABLES`** asigna cada tabla de origen a un área (Comercial, Ventas, Compras, RRHH, Logística, proveedor del score, proveedor de world-data). **`DQM_INCIDENCIAS`** (`42_incidencias.sql`, en las dos ingestas) junta por ingesta cuatro estados: *Corregido en el DWA* (cada fila de `DQM_CORRECCIONES`: el DWA ya tiene el valor bueno, falta corregir el origen), *A verificar* (avisos), *Rechazado* (errores que siguen después de corregir) y *Falta el dato* (score ausente y datos de world-data vacíos en los países del DWA). Cada incidencia lleva área, clave, campo, valor en origen, valor en el DWA, qué hacer y evidencia. Tercera página del tablero: filtro por área y estado, y descarga en CSV para mandarle al área |
 | DER de control (21/11/2026) | `figuras.py` dibuja el DER de DQM, MET y DWM leyendo las columnas de `dwa.duckdb`, así no se desactualiza |
 | Entrega | `empaquetar.py` arma `entrega-idw.zip` (base, scripts, tableros, datos e informe); no se versiona |
-| SQL no estándar usado | `read_csv`, `UNPIVOT`, `COLUMNS(*)`, macros (`nn`, `acepta`, `integra`, `dif`, `huella`), `query_table`, `TRY_CAST`, `uuidv7()`. Todo lo demás es SQL estándar |
+| Motor (01/12/2026, cambio) | Pedido de Andrés: **SQLite**, el motor que recomienda la consigna, en lugar de DuckDB. La base pasa a `dwa.sqlite` y se abre con SQLiteStudio. Consecuencias: (a) SQLite no lee CSV desde SQL, así que `run.py` baja cada archivo listado en `MET_ARCHIVOS` a su `TXT_` (texto tal como viene) y guarda filas leídas y encabezado original; todo lo demás sigue en SQL. (b) Sin macros ni `UNPIVOT`: las vistas largas listan cada campo y las comparaciones de la carga van campo por campo. (c) Claves subrogadas `INTEGER PRIMARY KEY` en lugar de UUID v7. (d) Cuartiles para outliers con funciones de ventana. La referencia para validar el cambio es la base DuckDB del commit `c32f985`: mismas filas y valores en cada tabla salvo claves subrogadas y fechas de ejecución |
+| SQL no estándar usado (hasta c32f985, DuckDB) | `read_csv`, `UNPIVOT`, `COLUMNS(*)`, macros (`nn`, `acepta`, `integra`, `dif`, `huella`), `query_table`, `TRY_CAST`, `uuidv7()`. Todo lo demás es SQL estándar |
 
 ---
 

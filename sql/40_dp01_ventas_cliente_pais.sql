@@ -3,7 +3,8 @@
 
 -- Caso de negocio: qué clientes y mercados sostienen las ventas del último año, y si
 -- el score del cliente y la riqueza del país acompañan lo que se vende.
-CREATE OR REPLACE TABLE DP01_VENTAS_CLIENTE_PAIS AS
+DROP TABLE IF EXISTS DP01_VENTAS_CLIENTE_PAIS;
+CREATE TABLE DP01_VENTAS_CLIENTE_PAIS AS
 SELECT t.anio, t.mes, t.nombre_mes,
        c.cliente_id, c.empresa, c.ciudad,
        p.pais, p.abreviatura, p.latitud, p.longitud, p.poblacion, p.pbi_per_capita,
@@ -21,7 +22,8 @@ JOIN DWA_DIM_TIEMPO t   ON t.fecha_sk = f.fecha_pedido_sk
 JOIN DWA_DIM_CLIENTE c  ON c.cliente_sk = f.cliente_sk
 JOIN DWA_DIM_PAIS p     ON p.pais_sk = c.pais_sk
 WHERE t.anio = 1998 AND pe.activo           -- un pedido dado de baja no cuenta como venta
-GROUP BY ALL
+GROUP BY t.anio, t.mes, t.nombre_mes, c.cliente_id, c.empresa, c.ciudad, p.pais, p.abreviatura, p.latitud,
+         p.longitud, p.poblacion, p.pbi_per_capita, c.score, c.segmento_rfm
 ORDER BY t.anio, t.mes, importe_neto DESC;
 
 INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)

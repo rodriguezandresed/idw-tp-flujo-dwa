@@ -1,5 +1,5 @@
 -- Etapa: 3 · Actualización (pasos 9a, 10 y 11)
--- Descripción: Fija la Ingesta2, vacía el área temporal, baja las novedades y las dos tablas externas (customers_score y world-data-2023) a TXT_, y agrega sus reglas a la Metadata.
+-- Descripción: Fija la Ingesta2, vacía el área temporal, crea las TXT_ de las dos tablas externas (customers_score y world-data-2023), registra en MET_ARCHIVOS las novedades y las externas que run.py baja a TXT_, y agrega sus reglas a la Metadata.
 
 UPDATE DQM_CONTEXTO SET ingesta = 2, inicio = current_timestamp;
 
@@ -8,18 +8,11 @@ DELETE FROM TXT_CATEGORIES; DELETE FROM TXT_CUSTOMERS; DELETE FROM TXT_EMPLOYEES
 DELETE FROM TXT_ORDER_DETAILS; DELETE FROM TXT_ORDERS; DELETE FROM TXT_PRODUCTS; DELETE FROM TXT_REGIONS;
 DELETE FROM TXT_SHIPPERS; DELETE FROM TXT_SUPPLIERS; DELETE FROM TXT_TERRITORIES; DELETE FROM TXT_BAJAS;
 
--- Novedades: mismas columnas que Ingesta1; todas con separador ','.
-INSERT INTO TXT_CUSTOMERS SELECT row_number() OVER (), * FROM read_csv('Datos-20261119/ingesta2/ingesta2/customers - novedades.csv', all_varchar = true, header = true, delim = ',');
-INSERT INTO TXT_ORDERS SELECT row_number() OVER (), * FROM read_csv('Datos-20261119/ingesta2/ingesta2/orders - novedades.csv', all_varchar = true, header = true, delim = ',');
-INSERT INTO TXT_ORDER_DETAILS SELECT row_number() OVER (), * FROM read_csv('Datos-20261119/ingesta2/ingesta2/order_details - novedades.csv', all_varchar = true, header = true, delim = ',');
-INSERT INTO TXT_PRODUCTS SELECT row_number() OVER (), * FROM read_csv('Datos-20261119/ingesta2/ingesta2/products - novedades.csv', all_varchar = true, header = true, delim = ',');
-
--- Paso 11. Score de clientes (separador ';').
+-- Paso 11. Score de clientes.
 CREATE TABLE TXT_CUSTOMERS_SCORE (fila INTEGER, customerID VARCHAR, score VARCHAR);
-INSERT INTO TXT_CUSTOMERS_SCORE SELECT row_number() OVER (), * FROM read_csv('Datos-20261119/ingesta2/ingesta2/customers_score.csv', all_varchar = true, header = true, delim = ';');
 
 -- Paso 10. Datos de países. El encabezado original trae espacios, símbolos y un salto de
--- línea embebido: se renombran los campos; la equivalencia queda en MET_ATRIBUTOS.
+-- línea embebido: se renombran los campos; la equivalencia queda en MET_LINAJE.
 CREATE TABLE TXT_WORLD_DATA (fila INTEGER, pais VARCHAR, densidad VARCHAR, abreviatura VARCHAR, tierra_agricola_pct VARCHAR,
     superficie_km2 VARCHAR, fuerzas_armadas VARCHAR, tasa_natalidad VARCHAR, codigo_telefonico VARCHAR, capital VARCHAR,
     emisiones_co2 VARCHAR, ipc VARCHAR, ipc_variacion_pct VARCHAR, moneda VARCHAR, tasa_fertilidad VARCHAR,
@@ -28,49 +21,19 @@ CREATE TABLE TXT_WORLD_DATA (fila INTEGER, pais VARCHAR, densidad VARCHAR, abrev
     mortalidad_materna VARCHAR, salario_minimo VARCHAR, idioma_oficial VARCHAR, gasto_salud_bolsillo_pct VARCHAR,
     medicos_por_mil VARCHAR, poblacion VARCHAR, participacion_laboral_pct VARCHAR, recaudacion_pct VARCHAR,
     tasa_impositiva_total VARCHAR, tasa_desempleo VARCHAR, poblacion_urbana VARCHAR, latitud VARCHAR, longitud VARCHAR);
-INSERT INTO TXT_WORLD_DATA SELECT row_number() OVER (), * FROM read_csv('Datos-20261119/ingesta2/ingesta2/world-data-2023.csv',
-    all_varchar = true, header = true, delim = ',', quote = '"', escape = '"', strict_mode = false);
 
-INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
-SELECT 2, '30_txt_ingesta2.sql', origen, destino, 'CARGA', leidas, escritas, leidas - escritas
-FROM (
-              SELECT 'customers - novedades.csv' origen, 'TXT_CUSTOMERS' destino, (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/customers - novedades.csv', all_varchar = true, delim = ',')) leidas, (SELECT count(*) FROM TXT_CUSTOMERS) escritas
-    UNION ALL SELECT 'orders - novedades.csv', 'TXT_ORDERS',
-        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/orders - novedades.csv', all_varchar = true, delim = ',')),
-        (SELECT count(*) FROM TXT_ORDERS)
-    UNION ALL SELECT 'order_details - novedades.csv', 'TXT_ORDER_DETAILS',
-        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/order_details - novedades.csv', all_varchar = true, delim = ',')),
-        (SELECT count(*) FROM TXT_ORDER_DETAILS)
-    UNION ALL SELECT 'products - novedades.csv', 'TXT_PRODUCTS',
-        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/products - novedades.csv', all_varchar = true, delim = ',')),
-        (SELECT count(*) FROM TXT_PRODUCTS)
-    UNION ALL SELECT 'customers_score.csv', 'TXT_CUSTOMERS_SCORE',
-        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/customers_score.csv', all_varchar = true, delim = ';')),
-        (SELECT count(*) FROM TXT_CUSTOMERS_SCORE)
-    UNION ALL SELECT 'world-data-2023.csv', 'TXT_WORLD_DATA',
-        (SELECT count(*) FROM read_csv('Datos-20261119/ingesta2/ingesta2/world-data-2023.csv', all_varchar = true, delim = ',', quote = '"', escape = '"', strict_mode = false)),
-        (SELECT count(*) FROM TXT_WORLD_DATA)
-);
 
--- Linaje de world-data: el campo renombrado y su encabezado original, por posición.
-INSERT INTO MET_LINAJE
-SELECT 'TXT_WORLD_DATA', t.column_name, 'world-data-2023.csv', o.column_name,
-       'texto tal como viene; encabezado renombrado', '30_txt_ingesta2.sql'
-FROM (SELECT column_name, column_index FROM duckdb_columns()
-      WHERE table_name = 'TXT_WORLD_DATA' AND column_name <> 'fila') t
-JOIN (SELECT column_name, row_number() OVER () + 1 AS column_index
-      FROM (DESCRIBE SELECT * FROM read_csv('Datos-20261119/ingesta2/ingesta2/world-data-2023.csv',
-            all_varchar = true, header = true, delim = ',', quote = '"', escape = '"', strict_mode = false))) o
-  USING (column_index);
-
--- Bajas (opcional): bajas.csv en la carpeta de la ingesta, con tabla de origen y clave de negocio.
--- Ninguna ingesta de la cátedra lo trae. Se lee junto con sql/bajas_plantilla.csv (solo encabezado)
--- para que la lectura no falle cuando el archivo no está.
-SET VARIABLE bajas = (SELECT coalesce(list(file), []) FROM glob('Datos-20261119/ingesta2/ingesta2/bajas.csv'));
-INSERT INTO TXT_BAJAS SELECT row_number() OVER (), tabla, clave
-FROM read_csv(list_concat(['sql/bajas_plantilla.csv'], getvariable('bajas')), all_varchar = true, header = true, delim = ',');
-INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
-SELECT 2, '30_txt_ingesta2.sql', 'bajas.csv', 'TXT_BAJAS', 'CARGA', count(*), count(*), 0 FROM TXT_BAJAS;
+-- Archivos de la Ingesta2. Las novedades usan ',' (también customers y orders); el score, ';'.
+-- run.py los baja a su TXT_ al terminar este script; el encabezado original de world-data
+-- queda en MET_ENCABEZADOS y de ahí sale el linaje de cada campo renombrado (90_metadata.sql).
+INSERT INTO MET_ARCHIVOS (ingesta, archivo, separador, tabla_txt, opcional) VALUES
+(2, 'Datos-20261119/ingesta2/ingesta2/customers - novedades.csv', ',', 'TXT_CUSTOMERS', 0),
+(2, 'Datos-20261119/ingesta2/ingesta2/orders - novedades.csv', ',', 'TXT_ORDERS', 0),
+(2, 'Datos-20261119/ingesta2/ingesta2/order_details - novedades.csv', ',', 'TXT_ORDER_DETAILS', 0),
+(2, 'Datos-20261119/ingesta2/ingesta2/products - novedades.csv', ',', 'TXT_PRODUCTS', 0),
+(2, 'Datos-20261119/ingesta2/ingesta2/customers_score.csv', ';', 'TXT_CUSTOMERS_SCORE', 0),
+(2, 'Datos-20261119/ingesta2/ingesta2/world-data-2023.csv', ',', 'TXT_WORLD_DATA', 0),
+(2, 'Datos-20261119/ingesta2/ingesta2/bajas.csv', ',', 'TXT_BAJAS', 1);
 
 -- Reglas de validación de las tablas externas.
 INSERT INTO MET_FORMATO VALUES
@@ -113,20 +76,129 @@ INSERT INTO MET_FORMATO VALUES
 ('world_data','longitud','NUMERO_FMT',true,false,NULL,NULL,NULL,NULL);
 
 -- La vista larga suma las dos tablas nuevas (componente modificado por los pasos 10 y 11).
-CREATE OR REPLACE VIEW V_TXT_LARGO AS
-          SELECT 'categories' AS tabla, * FROM (UNPIVOT (SELECT fila, coalesce(COLUMNS(* EXCLUDE (fila)), '') FROM TXT_CATEGORIES) ON COLUMNS(* EXCLUDE (fila)) INTO NAME campo VALUE valor)
-UNION ALL SELECT 'customers', * FROM (UNPIVOT (SELECT fila, coalesce(COLUMNS(* EXCLUDE (fila)), '') FROM TXT_CUSTOMERS) ON COLUMNS(* EXCLUDE (fila)) INTO NAME campo VALUE valor)
-UNION ALL SELECT 'employees', * FROM (UNPIVOT (SELECT fila, coalesce(COLUMNS(* EXCLUDE (fila)), '') FROM TXT_EMPLOYEES) ON COLUMNS(* EXCLUDE (fila)) INTO NAME campo VALUE valor)
-UNION ALL SELECT 'employee_territories', * FROM (UNPIVOT (SELECT fila, coalesce(COLUMNS(* EXCLUDE (fila)), '') FROM TXT_EMPLOYEE_TERRITORIES) ON COLUMNS(* EXCLUDE (fila)) INTO NAME campo VALUE valor)
-UNION ALL SELECT 'order_details', * FROM (UNPIVOT (SELECT fila, coalesce(COLUMNS(* EXCLUDE (fila)), '') FROM TXT_ORDER_DETAILS) ON COLUMNS(* EXCLUDE (fila)) INTO NAME campo VALUE valor)
-UNION ALL SELECT 'orders', * FROM (UNPIVOT (SELECT fila, coalesce(COLUMNS(* EXCLUDE (fila)), '') FROM TXT_ORDERS) ON COLUMNS(* EXCLUDE (fila)) INTO NAME campo VALUE valor)
-UNION ALL SELECT 'products', * FROM (UNPIVOT (SELECT fila, coalesce(COLUMNS(* EXCLUDE (fila)), '') FROM TXT_PRODUCTS) ON COLUMNS(* EXCLUDE (fila)) INTO NAME campo VALUE valor)
-UNION ALL SELECT 'regions', * FROM (UNPIVOT (SELECT fila, coalesce(COLUMNS(* EXCLUDE (fila)), '') FROM TXT_REGIONS) ON COLUMNS(* EXCLUDE (fila)) INTO NAME campo VALUE valor)
-UNION ALL SELECT 'shippers', * FROM (UNPIVOT (SELECT fila, coalesce(COLUMNS(* EXCLUDE (fila)), '') FROM TXT_SHIPPERS) ON COLUMNS(* EXCLUDE (fila)) INTO NAME campo VALUE valor)
-UNION ALL SELECT 'suppliers', * FROM (UNPIVOT (SELECT fila, coalesce(COLUMNS(* EXCLUDE (fila)), '') FROM TXT_SUPPLIERS) ON COLUMNS(* EXCLUDE (fila)) INTO NAME campo VALUE valor)
-UNION ALL SELECT 'territories', * FROM (UNPIVOT (SELECT fila, coalesce(COLUMNS(* EXCLUDE (fila)), '') FROM TXT_TERRITORIES) ON COLUMNS(* EXCLUDE (fila)) INTO NAME campo VALUE valor)
-UNION ALL SELECT 'customers_score', * FROM (UNPIVOT (SELECT fila, coalesce(COLUMNS(* EXCLUDE (fila)), '') FROM TXT_CUSTOMERS_SCORE) ON COLUMNS(* EXCLUDE (fila)) INTO NAME campo VALUE valor)
-UNION ALL SELECT 'world_data', * FROM (UNPIVOT (SELECT fila, coalesce(COLUMNS(* EXCLUDE (fila)), '') FROM TXT_WORLD_DATA) ON COLUMNS(* EXCLUDE (fila)) INTO NAME campo VALUE valor);
+DROP VIEW V_TXT_LARGO;
+CREATE VIEW V_TXT_LARGO AS
+SELECT 'categories' AS tabla, fila, 'categoryID' AS campo, coalesce(categoryID, '') AS valor FROM TXT_CATEGORIES
+UNION ALL SELECT 'categories' AS tabla, fila, 'categoryName' AS campo, coalesce(categoryName, '') AS valor FROM TXT_CATEGORIES
+UNION ALL SELECT 'categories' AS tabla, fila, 'description' AS campo, coalesce(description, '') AS valor FROM TXT_CATEGORIES
+UNION ALL SELECT 'categories' AS tabla, fila, 'picture' AS campo, coalesce(picture, '') AS valor FROM TXT_CATEGORIES
+UNION ALL SELECT 'customers' AS tabla, fila, 'customerID' AS campo, coalesce(customerID, '') AS valor FROM TXT_CUSTOMERS
+UNION ALL SELECT 'customers' AS tabla, fila, 'companyName' AS campo, coalesce(companyName, '') AS valor FROM TXT_CUSTOMERS
+UNION ALL SELECT 'customers' AS tabla, fila, 'contactName' AS campo, coalesce(contactName, '') AS valor FROM TXT_CUSTOMERS
+UNION ALL SELECT 'customers' AS tabla, fila, 'contactTitle' AS campo, coalesce(contactTitle, '') AS valor FROM TXT_CUSTOMERS
+UNION ALL SELECT 'customers' AS tabla, fila, 'address' AS campo, coalesce(address, '') AS valor FROM TXT_CUSTOMERS
+UNION ALL SELECT 'customers' AS tabla, fila, 'city' AS campo, coalesce(city, '') AS valor FROM TXT_CUSTOMERS
+UNION ALL SELECT 'customers' AS tabla, fila, 'region' AS campo, coalesce(region, '') AS valor FROM TXT_CUSTOMERS
+UNION ALL SELECT 'customers' AS tabla, fila, 'postalCode' AS campo, coalesce(postalCode, '') AS valor FROM TXT_CUSTOMERS
+UNION ALL SELECT 'customers' AS tabla, fila, 'country' AS campo, coalesce(country, '') AS valor FROM TXT_CUSTOMERS
+UNION ALL SELECT 'customers' AS tabla, fila, 'phone' AS campo, coalesce(phone, '') AS valor FROM TXT_CUSTOMERS
+UNION ALL SELECT 'customers' AS tabla, fila, 'fax' AS campo, coalesce(fax, '') AS valor FROM TXT_CUSTOMERS
+UNION ALL SELECT 'employees' AS tabla, fila, 'employeeID' AS campo, coalesce(employeeID, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'lastName' AS campo, coalesce(lastName, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'firstName' AS campo, coalesce(firstName, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'title' AS campo, coalesce(title, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'titleOfCourtesy' AS campo, coalesce(titleOfCourtesy, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'birthDate' AS campo, coalesce(birthDate, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'hireDate' AS campo, coalesce(hireDate, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'address' AS campo, coalesce(address, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'city' AS campo, coalesce(city, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'region' AS campo, coalesce(region, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'postalCode' AS campo, coalesce(postalCode, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'country' AS campo, coalesce(country, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'homePhone' AS campo, coalesce(homePhone, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'extension' AS campo, coalesce(extension, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'photo' AS campo, coalesce(photo, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'notes' AS campo, coalesce(notes, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'reportsTo' AS campo, coalesce(reportsTo, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employees' AS tabla, fila, 'photoPath' AS campo, coalesce(photoPath, '') AS valor FROM TXT_EMPLOYEES
+UNION ALL SELECT 'employee_territories' AS tabla, fila, 'employeeid' AS campo, coalesce(employeeid, '') AS valor FROM TXT_EMPLOYEE_TERRITORIES
+UNION ALL SELECT 'employee_territories' AS tabla, fila, 'territoryid' AS campo, coalesce(territoryid, '') AS valor FROM TXT_EMPLOYEE_TERRITORIES
+UNION ALL SELECT 'order_details' AS tabla, fila, 'orderID' AS campo, coalesce(orderID, '') AS valor FROM TXT_ORDER_DETAILS
+UNION ALL SELECT 'order_details' AS tabla, fila, 'productID' AS campo, coalesce(productID, '') AS valor FROM TXT_ORDER_DETAILS
+UNION ALL SELECT 'order_details' AS tabla, fila, 'unitPrice' AS campo, coalesce(unitPrice, '') AS valor FROM TXT_ORDER_DETAILS
+UNION ALL SELECT 'order_details' AS tabla, fila, 'quantity' AS campo, coalesce(quantity, '') AS valor FROM TXT_ORDER_DETAILS
+UNION ALL SELECT 'order_details' AS tabla, fila, 'discount' AS campo, coalesce(discount, '') AS valor FROM TXT_ORDER_DETAILS
+UNION ALL SELECT 'orders' AS tabla, fila, 'orderID' AS campo, coalesce(orderID, '') AS valor FROM TXT_ORDERS
+UNION ALL SELECT 'orders' AS tabla, fila, 'customerID' AS campo, coalesce(customerID, '') AS valor FROM TXT_ORDERS
+UNION ALL SELECT 'orders' AS tabla, fila, 'employeeID' AS campo, coalesce(employeeID, '') AS valor FROM TXT_ORDERS
+UNION ALL SELECT 'orders' AS tabla, fila, 'orderDate' AS campo, coalesce(orderDate, '') AS valor FROM TXT_ORDERS
+UNION ALL SELECT 'orders' AS tabla, fila, 'requiredDate' AS campo, coalesce(requiredDate, '') AS valor FROM TXT_ORDERS
+UNION ALL SELECT 'orders' AS tabla, fila, 'shippedDate' AS campo, coalesce(shippedDate, '') AS valor FROM TXT_ORDERS
+UNION ALL SELECT 'orders' AS tabla, fila, 'shipVia' AS campo, coalesce(shipVia, '') AS valor FROM TXT_ORDERS
+UNION ALL SELECT 'orders' AS tabla, fila, 'freight' AS campo, coalesce(freight, '') AS valor FROM TXT_ORDERS
+UNION ALL SELECT 'orders' AS tabla, fila, 'shipName' AS campo, coalesce(shipName, '') AS valor FROM TXT_ORDERS
+UNION ALL SELECT 'orders' AS tabla, fila, 'shipAddress' AS campo, coalesce(shipAddress, '') AS valor FROM TXT_ORDERS
+UNION ALL SELECT 'orders' AS tabla, fila, 'shipCity' AS campo, coalesce(shipCity, '') AS valor FROM TXT_ORDERS
+UNION ALL SELECT 'orders' AS tabla, fila, 'shipRegion' AS campo, coalesce(shipRegion, '') AS valor FROM TXT_ORDERS
+UNION ALL SELECT 'orders' AS tabla, fila, 'shipPostalCode' AS campo, coalesce(shipPostalCode, '') AS valor FROM TXT_ORDERS
+UNION ALL SELECT 'orders' AS tabla, fila, 'shipCountry' AS campo, coalesce(shipCountry, '') AS valor FROM TXT_ORDERS
+UNION ALL SELECT 'products' AS tabla, fila, 'productID' AS campo, coalesce(productID, '') AS valor FROM TXT_PRODUCTS
+UNION ALL SELECT 'products' AS tabla, fila, 'productName' AS campo, coalesce(productName, '') AS valor FROM TXT_PRODUCTS
+UNION ALL SELECT 'products' AS tabla, fila, 'supplierID' AS campo, coalesce(supplierID, '') AS valor FROM TXT_PRODUCTS
+UNION ALL SELECT 'products' AS tabla, fila, 'categoryID' AS campo, coalesce(categoryID, '') AS valor FROM TXT_PRODUCTS
+UNION ALL SELECT 'products' AS tabla, fila, 'quantityPerUnit' AS campo, coalesce(quantityPerUnit, '') AS valor FROM TXT_PRODUCTS
+UNION ALL SELECT 'products' AS tabla, fila, 'unitPrice' AS campo, coalesce(unitPrice, '') AS valor FROM TXT_PRODUCTS
+UNION ALL SELECT 'products' AS tabla, fila, 'unitsInStock' AS campo, coalesce(unitsInStock, '') AS valor FROM TXT_PRODUCTS
+UNION ALL SELECT 'products' AS tabla, fila, 'unitsOnOrder' AS campo, coalesce(unitsOnOrder, '') AS valor FROM TXT_PRODUCTS
+UNION ALL SELECT 'products' AS tabla, fila, 'reorderLevel' AS campo, coalesce(reorderLevel, '') AS valor FROM TXT_PRODUCTS
+UNION ALL SELECT 'products' AS tabla, fila, 'discontinued' AS campo, coalesce(discontinued, '') AS valor FROM TXT_PRODUCTS
+UNION ALL SELECT 'regions' AS tabla, fila, 'regionid' AS campo, coalesce(regionid, '') AS valor FROM TXT_REGIONS
+UNION ALL SELECT 'regions' AS tabla, fila, 'regiondescription' AS campo, coalesce(regiondescription, '') AS valor FROM TXT_REGIONS
+UNION ALL SELECT 'shippers' AS tabla, fila, 'shipperid' AS campo, coalesce(shipperid, '') AS valor FROM TXT_SHIPPERS
+UNION ALL SELECT 'shippers' AS tabla, fila, 'companyname' AS campo, coalesce(companyname, '') AS valor FROM TXT_SHIPPERS
+UNION ALL SELECT 'shippers' AS tabla, fila, 'phone' AS campo, coalesce(phone, '') AS valor FROM TXT_SHIPPERS
+UNION ALL SELECT 'suppliers' AS tabla, fila, 'supplierID' AS campo, coalesce(supplierID, '') AS valor FROM TXT_SUPPLIERS
+UNION ALL SELECT 'suppliers' AS tabla, fila, 'companyName' AS campo, coalesce(companyName, '') AS valor FROM TXT_SUPPLIERS
+UNION ALL SELECT 'suppliers' AS tabla, fila, 'contactName' AS campo, coalesce(contactName, '') AS valor FROM TXT_SUPPLIERS
+UNION ALL SELECT 'suppliers' AS tabla, fila, 'contactTitle' AS campo, coalesce(contactTitle, '') AS valor FROM TXT_SUPPLIERS
+UNION ALL SELECT 'suppliers' AS tabla, fila, 'address' AS campo, coalesce(address, '') AS valor FROM TXT_SUPPLIERS
+UNION ALL SELECT 'suppliers' AS tabla, fila, 'city' AS campo, coalesce(city, '') AS valor FROM TXT_SUPPLIERS
+UNION ALL SELECT 'suppliers' AS tabla, fila, 'region' AS campo, coalesce(region, '') AS valor FROM TXT_SUPPLIERS
+UNION ALL SELECT 'suppliers' AS tabla, fila, 'postalCode' AS campo, coalesce(postalCode, '') AS valor FROM TXT_SUPPLIERS
+UNION ALL SELECT 'suppliers' AS tabla, fila, 'country' AS campo, coalesce(country, '') AS valor FROM TXT_SUPPLIERS
+UNION ALL SELECT 'suppliers' AS tabla, fila, 'phone' AS campo, coalesce(phone, '') AS valor FROM TXT_SUPPLIERS
+UNION ALL SELECT 'suppliers' AS tabla, fila, 'fax' AS campo, coalesce(fax, '') AS valor FROM TXT_SUPPLIERS
+UNION ALL SELECT 'suppliers' AS tabla, fila, 'homePage' AS campo, coalesce(homePage, '') AS valor FROM TXT_SUPPLIERS
+UNION ALL SELECT 'territories' AS tabla, fila, 'territoryid' AS campo, coalesce(territoryid, '') AS valor FROM TXT_TERRITORIES
+UNION ALL SELECT 'territories' AS tabla, fila, 'territorydescription' AS campo, coalesce(territorydescription, '') AS valor FROM TXT_TERRITORIES
+UNION ALL SELECT 'territories' AS tabla, fila, 'regionid' AS campo, coalesce(regionid, '') AS valor FROM TXT_TERRITORIES
+UNION ALL SELECT 'customers_score' AS tabla, fila, 'customerID' AS campo, coalesce(customerID, '') AS valor FROM TXT_CUSTOMERS_SCORE
+UNION ALL SELECT 'customers_score' AS tabla, fila, 'score' AS campo, coalesce(score, '') AS valor FROM TXT_CUSTOMERS_SCORE
+UNION ALL SELECT 'world_data' AS tabla, fila, 'pais' AS campo, coalesce(pais, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'densidad' AS campo, coalesce(densidad, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'abreviatura' AS campo, coalesce(abreviatura, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'tierra_agricola_pct' AS campo, coalesce(tierra_agricola_pct, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'superficie_km2' AS campo, coalesce(superficie_km2, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'fuerzas_armadas' AS campo, coalesce(fuerzas_armadas, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'tasa_natalidad' AS campo, coalesce(tasa_natalidad, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'codigo_telefonico' AS campo, coalesce(codigo_telefonico, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'capital' AS campo, coalesce(capital, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'emisiones_co2' AS campo, coalesce(emisiones_co2, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'ipc' AS campo, coalesce(ipc, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'ipc_variacion_pct' AS campo, coalesce(ipc_variacion_pct, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'moneda' AS campo, coalesce(moneda, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'tasa_fertilidad' AS campo, coalesce(tasa_fertilidad, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'superficie_forestal_pct' AS campo, coalesce(superficie_forestal_pct, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'precio_nafta' AS campo, coalesce(precio_nafta, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'pbi' AS campo, coalesce(pbi, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'matricula_primaria_pct' AS campo, coalesce(matricula_primaria_pct, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'matricula_terciaria_pct' AS campo, coalesce(matricula_terciaria_pct, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'mortalidad_infantil' AS campo, coalesce(mortalidad_infantil, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'ciudad_mayor' AS campo, coalesce(ciudad_mayor, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'esperanza_vida' AS campo, coalesce(esperanza_vida, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'mortalidad_materna' AS campo, coalesce(mortalidad_materna, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'salario_minimo' AS campo, coalesce(salario_minimo, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'idioma_oficial' AS campo, coalesce(idioma_oficial, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'gasto_salud_bolsillo_pct' AS campo, coalesce(gasto_salud_bolsillo_pct, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'medicos_por_mil' AS campo, coalesce(medicos_por_mil, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'poblacion' AS campo, coalesce(poblacion, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'participacion_laboral_pct' AS campo, coalesce(participacion_laboral_pct, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'recaudacion_pct' AS campo, coalesce(recaudacion_pct, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'tasa_impositiva_total' AS campo, coalesce(tasa_impositiva_total, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'tasa_desempleo' AS campo, coalesce(tasa_desempleo, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'poblacion_urbana' AS campo, coalesce(poblacion_urbana, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'latitud' AS campo, coalesce(latitud, '') AS valor FROM TXT_WORLD_DATA
+UNION ALL SELECT 'world_data' AS tabla, fila, 'longitud' AS campo, coalesce(longitud, '') AS valor FROM TXT_WORLD_DATA;
 
 INSERT INTO MET_DESCRIPCIONES VALUES
 ('TXT_CUSTOMERS_SCORE','*','Temporal sin formato','Copia textual de customers_score.csv'),

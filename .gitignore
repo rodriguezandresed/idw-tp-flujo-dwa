@@ -19,8 +19,7 @@ __MACOSX/
 *.db-shm
 
 # Generados por run.py
-dwa.duckdb
-dwa.duckdb.wal
+dwa.sqlite
 
 __pycache__/
 
@@ -28,5 +27,4 @@ __pycache__/
 VALIDACION.md
 entrega-idw.zip
 
-# Copia para SQLiteStudio (la genera exportar_sqlite.py)
-dwa.sqlite
+origen.sqlite

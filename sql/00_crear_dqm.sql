@@ -10,9 +10,8 @@ CREATE TABLE DQM_CONTEXTO (
 INSERT INTO DQM_CONTEXTO VALUES (NULL, current_timestamp);
 
 -- Una fila por ejecución de script (la escribe run.py).
-CREATE SEQUENCE seq_dqm_log;
 CREATE TABLE DQM_LOG (
-    log_id     INTEGER DEFAULT nextval('seq_dqm_log') PRIMARY KEY,
+    log_id     INTEGER PRIMARY KEY AUTOINCREMENT,
     script     VARCHAR NOT NULL,
     ingesta    INTEGER,
     inicio     TIMESTAMP NOT NULL,
@@ -22,9 +21,8 @@ CREATE TABLE DQM_LOG (
 );
 
 -- Huella de cada copia o transformación de datos entre capas.
-CREATE SEQUENCE seq_dqm_proceso;
 CREATE TABLE DQM_PROCESOS (
-    proceso_id        INTEGER DEFAULT nextval('seq_dqm_proceso') PRIMARY KEY,
+    proceso_id        INTEGER PRIMARY KEY AUTOINCREMENT,
     ingesta           INTEGER,
     script            VARCHAR NOT NULL,
     origen            VARCHAR NOT NULL,

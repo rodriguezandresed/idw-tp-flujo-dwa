@@ -1,18 +1,18 @@
 """Tests de aceptación del TP, uno por cláusula de la consigna.
 
-Se corren sobre dwa.duckdb después de `python run.py`:
+Se corren sobre dwa.sqlite después de `python run.py`:
     python tests.py
 Cada test sale de una cláusula de la consigna. Los valores esperados son los
 hallazgos verificados en los CSV. Sale con código 1 si alguno falla.
 """
+import csv
 import os
+import sqlite3
 import sys
-
-import duckdb
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 os.chdir(AQUI)
-con = duckdb.connect("dwa.duckdb", read_only=True)
+con = sqlite3.connect("file:dwa.sqlite?mode=ro", uri=True)
 
 
 def q(sql, *params):
@@ -49,7 +49,22 @@ def test(tid, desc):
 
 
 def tablas_db():
-    return {r[0].upper() for r in q("select table_name from duckdb_tables()")}
+    return {r[0].upper() for r in q("select name from sqlite_master where type = 'table' and name not like 'sqlite%'")}
+
+
+def columnas(tabla):
+    """Nombre, tipo declarado y posición en la clave primaria de cada columna."""
+    return q("select name, type, pk from pragma_table_info(?)", tabla)
+
+
+def csv_filas(ruta, sep=","):
+    with open(ruta, encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f, delimiter=sep))
+
+
+# Columnas de todas las tablas y vistas de la base.
+COLUMNAS_SQL = """select m.name as tabla, c.name as campo from sqlite_master m, pragma_table_info(m.name) c
+                  where m.type in ('table', 'view') and m.name not like 'sqlite%'"""
 
 
 # ---------------------------------------------------------------- T0
@@ -57,7 +72,9 @@ def tablas_db():
 def _():
     archivos = {f for f in os.listdir("sql") if f.endswith(".sql")}
     inventario = {r[0] for r in q("select script from MET_SCRIPTS")}
-    assert archivos == inventario, (archivos ^ inventario)
+    # Además de los .sql, el inventario lista la carga de CSV de run.py.
+    assert "run.py (carga de CSV)" in inventario
+    assert archivos == inventario - {"run.py (carga de CSV)"}, (archivos ^ inventario)
 
 
 @test("T0.2", "Cada script tiene LOG con inicio, fin y resultado OK")
@@ -72,12 +89,13 @@ def _():
 @test("T0.3", "Controles persistidos para todos los campos de cada ingesta")
 def _():
     for ing, tablas in ((1, TABLAS_I1), (2, TABLAS_I2)):
-        faltan = q("""select f.tabla, f.campo from MET_FORMATO f
-                      where f.tabla in (select unnest(?::varchar[]))
+        marcas = ", ".join("?" * len(tablas))
+        faltan = q(f"""select f.tabla, f.campo from MET_FORMATO f
+                      where f.tabla in ({marcas})
                       and not exists (select 1 from DQM_CONTROLES c
                         where c.ingesta = ? and c.tabla = f.tabla
                         and c.campo = f.campo and c.tipo_control = 'FORMATO')""",
-                   tablas, ing)
+                   *tablas, ing)
         assert not faltan, (ing, faltan[:5])
 
 
@@ -106,8 +124,7 @@ def _():
 @test("T1.1", "11 tablas TXT de Ingesta1 con todos los campos en texto")
 def _():
     for t in TABLAS_I1:
-        tipos = q("""select column_name, data_type from duckdb_columns()
-                     where table_name = ? and column_name <> 'fila'""", f"TXT_{t.upper()}")
+        tipos = [(c, d) for c, d, _ in columnas(f"TXT_{t.upper()}") if c != "fila"]
         assert tipos, t
         assert all(d == "VARCHAR" for _, d in tipos), (t, tipos)
 
@@ -115,11 +132,8 @@ def _():
 @test("T1.2", "11 tablas TMP con tipos del DER y clave primaria")
 def _():
     for t in TABLAS_I1:
-        n = v("""select count(*) from duckdb_constraints()
-                 where table_name = ? and constraint_type = 'PRIMARY KEY'""", f"TMP_{t.upper()}")
-        assert n == 1, t
-    assert v("""select data_type from duckdb_columns()
-                where table_name = 'TMP_ORDERS' and column_name = 'orderDate'""") == "TIMESTAMP"
+        assert any(pk for *_, pk in columnas(f"TMP_{t.upper()}")), t
+    assert dict((c, d) for c, d, _ in columnas("TMP_ORDERS"))["orderDate"] == "TIMESTAMP"
 
 
 @test("T1.3", "Filas de cada TXT = filas del CSV (Ingesta1)")
@@ -133,7 +147,7 @@ def _():
 @test("T1.4", "La validación detecta exactamente las fechas centinela, los MX y los códigos postales")
 def _():
     got = set(q("""select tabla, campo, tipo_control, count(*) from DQM_ERRORES
-                   where ingesta = 1 and momento = 'antes' group by all"""))
+                   where ingesta = 1 and momento = 'antes' group by tabla, campo, tipo_control"""))
     esperado = {("orders", "orderDate", "FORMATO", 3),
                 ("orders", "requiredDate", "FORMATO", 3),
                 ("customers", "country", "DOMINIO", 2),
@@ -230,17 +244,13 @@ def _():
 # ---------------------------------------------------------------- T2
 @test("T2.1", "Metadata describe todas las tablas y todos sus campos")
 def _():
-    # Objetos del usuario en el esquema main (sin las vistas de sistema de DuckDB).
-    sin_ent = q("""select table_name from duckdb_tables() t where schema_name = 'main'
-                   and not exists (select 1 from MET_ENTIDADES e where upper(e.tabla) = upper(t.table_name))
-                   union all
-                   select view_name from duckdb_views() v where not internal and schema_name = 'main'
-                   and not exists (select 1 from MET_ENTIDADES e where upper(e.tabla) = upper(v.view_name))""")
+    # Tablas y vistas de la base (sin las internas de SQLite).
+    sin_ent = q("""select name from sqlite_master m where type in ('table', 'view') and name not like 'sqlite%'
+                   and not exists (select 1 from MET_ENTIDADES e where upper(e.tabla) = upper(m.name))""")
     assert not sin_ent, sin_ent
-    sin_att = q("""select table_name, column_name from duckdb_columns() c
-                   where not internal and schema_name = 'main'
-                   and not exists (select 1 from MET_ATRIBUTOS a
-                     where upper(a.tabla) = upper(c.table_name) and lower(a.campo) = lower(c.column_name))""")
+    sin_att = q(f"""select * from ({COLUMNAS_SQL}) c
+                   where not exists (select 1 from MET_ATRIBUTOS a
+                     where upper(a.tabla) = upper(c.tabla) and lower(a.campo) = lower(c.campo))""")
     assert not sin_att, sin_att[:5]
     sin_desc = q("select tabla, campo from MET_ATRIBUTOS where descripcion is null")
     assert not sin_desc, (len(sin_desc), sin_desc[:5])
@@ -251,7 +261,7 @@ def _():
     t = tablas_db()
     for x in DWA_ORDEN + ["DWM_HISTORIA"]:
         assert x in t, x
-    cols = {r[0] for r in q("select column_name from duckdb_columns() where table_name = 'DWA_FACT_VENTAS'")}
+    cols = {c for c, *_ in columnas("DWA_FACT_VENTAS")}
     assert {"importe_neto", "dias_entrega", "entrega_tardia"} <= cols, cols
     assert v("""select count(*) from MET_ATRIBUTOS
                 where (tabla like 'DWA_%' or tabla like 'DWM_%') and descripcion is null""") == 0
@@ -285,8 +295,8 @@ def _():
 @test("T2.6", "Hecho: 2155 líneas de Ingesta1 y misma suma que el CSV")
 def _():
     assert v("select count(*) from DWA_FACT_VENTAS where ingesta_alta = 1") == 2155
-    esperado = v("""select sum(unitPrice * quantity * (1 - discount))
-                    from read_csv('Datos-20261119/ingesta1/ingesta1/order_details.csv')""")
+    esperado = sum(float(r["unitPrice"]) * int(r["quantity"]) * (1 - float(r["discount"]))
+                   for r in csv_filas("Datos-20261119/ingesta1/ingesta1/order_details.csv"))
     got = v("select sum(importe_neto) from DWA_FACT_VENTAS where ingesta_alta = 1")
     assert abs(got - esperado) < 0.01, (got, esperado)
 
@@ -334,22 +344,22 @@ def _():
 
 @test("T2.11", "Linaje: cada campo de TXT, TMP, DWA y DP01 tiene origen, y el origen existe")
 def _():
-    sin = q("""select table_name, column_name from duckdb_columns() c
-               where schema_name = 'main' and not internal
-               and regexp_matches(table_name, '^(TXT|TMP|DWA|DP01)_')
+    sin = q(f"""select * from ({COLUMNAS_SQL}) c
+               where (tabla like 'TXT\\_%' escape '\\' or tabla like 'TMP\\_%' escape '\\'
+                      or tabla like 'DWA\\_%' escape '\\' or tabla like 'DP01\\_%' escape '\\')
                and not exists (select 1 from MET_LINAJE l
-                 where l.tabla = c.table_name and lower(l.campo) = lower(c.column_name))""")
+                 where l.tabla = c.tabla and lower(l.campo) = lower(c.campo))""")
     assert not sin, (len(sin), sin[:8])
-    # Origen que nombra una tabla de la base: la tabla y el campo existen.
-    roto = q("""select l.tabla, l.campo, l.origen_tabla, l.origen_campo from MET_LINAJE l
-                where l.origen_tabla in (select table_name from duckdb_tables())
+    # Origen que nombra una tabla o vista de la base: existe y tiene el campo.
+    roto = q(f"""select l.tabla, l.campo, l.origen_tabla, l.origen_campo from MET_LINAJE l
+                where l.origen_tabla in (select name from sqlite_master)
                 and l.origen_campo is not null
-                and not exists (select 1 from duckdb_columns() c
-                  where c.table_name = l.origen_tabla and lower(c.column_name) = lower(l.origen_campo))""")
+                and not exists (select 1 from ({COLUMNAS_SQL}) c
+                  where c.tabla = l.origen_tabla and lower(c.campo) = lower(l.origen_campo))""")
     assert not roto, roto[:8]
-    # Origen que no es tabla de la base: es un CSV de la ingesta.
+    # Origen que no está en la base: es un archivo de la ingesta.
     otros = q("""select distinct origen_tabla from MET_LINAJE
-                 where origen_tabla is not null and origen_tabla not in (select table_name from duckdb_tables())
+                 where origen_tabla is not null and origen_tabla not in (select name from sqlite_master)
                  and origen_tabla not like '%.csv'""")
     assert not otros, otros
 
@@ -357,15 +367,14 @@ def _():
 @test("T2.12", "Pedido degenerado en los hechos; flete y totales en DWA_FACT_PEDIDOS; destino como dimensión")
 def _():
     assert "DWA_DIM_PEDIDO" not in tablas_db()
-    cols = {r[0] for r in q("select column_name from duckdb_columns() where table_name = 'DWA_FACT_PEDIDOS'")}
+    cols = {c for c, *_ in columnas("DWA_FACT_PEDIDOS")}
     assert not cols & {"cliente_id", "empleado_id", "transportista_id", "nombre_envio", "pais_envio"}, cols
-    assert q("""select constraint_column_names from duckdb_constraints()
-                where table_name = 'DWA_FACT_PEDIDOS' and constraint_type = 'PRIMARY KEY'""") == [(["pedido_id"],)]
+    assert [c for c, _, pk in columnas("DWA_FACT_PEDIDOS") if pk] == ["pedido_id"]
     assert v("select count(*) from DWA_FACT_PEDIDOS") == 836
     assert v("select count(*) from DWA_FACT_PEDIDOS where cantidad_lineas = 0") == 0
-    flete_csv = v("""select sum(freight) from read_csv('Datos-20261119/ingesta1/ingesta1/orders.csv', delim = ';')
-                     where orderID not in (11078, 11079, 11080)""") + \
-        v("select sum(freight) from read_csv('Datos-20261119/ingesta2/ingesta2/orders - novedades.csv')")
+    flete_csv = sum(float(r["freight"]) for r in csv_filas("Datos-20261119/ingesta1/ingesta1/orders.csv", ";")
+                    if r["orderID"] not in ("11078", "11079", "11080")) + \
+        sum(float(r["freight"]) for r in csv_filas("Datos-20261119/ingesta2/ingesta2/orders - novedades.csv"))
     assert abs(float(v("select sum(flete) from DWA_FACT_PEDIDOS")) - flete_csv) < 0.01
     assert v("""select count(*) from DWA_FACT_PEDIDOS p
                 join (select pedido_id, sum(importe_neto) s from DWA_FACT_VENTAS group by pedido_id) f using (pedido_id)
@@ -374,7 +383,9 @@ def _():
         assert v(f"select count(*) from DWA_FACT_PEDIDOS where {fk} is null") == 0, fk
     # Un destino por combinación distinta de datos de envío.
     assert v("""select count(*) from (select nombre_envio, direccion_envio, ciudad_envio, region_envio,
-                codigo_postal_envio, pais_envio from DWA_DIM_DESTINO group by all having count(*) > 1)""") == 0
+                codigo_postal_envio, pais_envio from DWA_DIM_DESTINO
+                group by nombre_envio, direccion_envio, ciudad_envio, region_envio, codigo_postal_envio, pais_envio
+                having count(*) > 1)""") == 0
 
 
 # ---------------------------------------------------------------- T3
@@ -425,12 +436,11 @@ def _():
                    where ingesta = 2 and entidad = 'DWA_DIM_CLIENTE'"""))
     assert cli == {("ALFKI", "empresa"), ("ALFKI", "cargo_contacto"), ("ALFKI", "ciudad"),
                    ("ANATR", "direccion"), ("ANATR", "ciudad")}, cli
-    prod = set(q("""select clave, campo, valor_anterior::decimal(10,2), valor_nuevo::decimal(10,2)
+    prod = set(q("""select clave, campo, valor_anterior, valor_nuevo
                     from DWM_HISTORIA where ingesta = 2 and entidad = 'DWA_DIM_PRODUCTO'"""))
-    from decimal import Decimal as D
-    assert prod == {("6", "precio_lista", D("25.00"), D("27.00")),
-                    ("7", "precio_lista", D("30.00"), D("33.10")),
-                    ("12", "precio_lista", D("38.00"), D("41.20"))}, prod
+    assert prod == {("6", "precio_lista", "25.00", "27.00"),
+                    ("7", "precio_lista", "30.00", "33.10"),
+                    ("12", "precio_lista", "38.00", "41.20")}, prod
     assert v("""select count(*) from DWM_HISTORIA where entidad = 'DWA_FACT_PEDIDOS'
                 and clave = '11078' and campo = 'fecha_pedido' and valor_anterior is null""") == 1
 
@@ -468,7 +478,7 @@ def _():
 
 @test("T3.10", "Decisión por ingesta: Ingesta1 total, Ingesta2 parcial (1 fila de world-data rechazada)")
 def _():
-    dec = dict(q("""select ingesta, any_value(decision) from DQM_DECISIONES
+    dec = dict(q("""select ingesta, max(decision) from DQM_DECISIONES
                     where etapa = 'INGESTA_GLOBAL' group by ingesta"""))
     assert dec == {1: "TOTAL", 2: "PARCIAL"}, dec
     assert q("""select filas_leidas, filas_escritas, filas_rechazadas from DQM_PROCESOS
@@ -484,7 +494,7 @@ def _():
     assert v("select count(*) from DQM_CORRECCIONES where regla = 'CARACTER_CORRUPTO'") == 23
     assert v("select capital from DWA_DIM_PAIS where pais = 'Brazil'") is None
     assert v("""select count(*) from DWA_DIM_PAIS
-                where capital like '%' || chr(65533) || '%' or pais like '%' || chr(65533) || '%'""") == 0
+                where capital like '%' || char(65533) || '%' or pais like '%' || char(65533) || '%'""") == 0
 
 
 @test("T3.12", "Memoria con vigencia: versiones por ingesta y foto al cierre de cada una")
@@ -496,20 +506,22 @@ def _():
         vig = v("select count(*) from DWM_VERSIONES where entidad = ? and vigente", d)
         assert filas == vig, (d, filas, vig)
     assert v("""select count(*) from (select entidad, clave from DWM_VERSIONES where vigente
-                group by all having count(*) > 1)""") == 0
+                group by entidad, clave having count(*) > 1)""") == 0
     assert v("select count(*) from DWM_VERSIONES where vigente <> (ingesta_hasta is null)") == 0
     assert v("select count(*) from DWM_VERSIONES where vigente_hasta < vigente_desde") == 0
-    alfki = q("""select version, ingesta_desde, ingesta_hasta, fila->>'ciudad' from DWM_VERSIONES
+    alfki = q("""select version, ingesta_desde, ingesta_hasta, json_extract(fila, '$.ciudad') from DWM_VERSIONES
                  where entidad = 'DWA_DIM_CLIENTE' and clave = 'ALFKI' order by version""")
     assert alfki == [(1, 1, 2, "Berlin"), (2, 2, None, "Frankfurt")], alfki
-    precios = dict(q("""select clave, (fila->>'precio_lista')::decimal(10,2)
-                        from dwm_al('DWA_DIM_PRODUCTO', 1) where clave in ('6', '7', '12')"""))
-    from decimal import Decimal as D
-    assert precios == {"6": D("25.00"), "7": D("30.00"), "12": D("38.00")}, precios
-    assert v("select count(*) from dwm_al('DWA_FACT_PEDIDOS', 1)") == 833
-    assert v("select count(*) from dwm_al('DWA_FACT_PEDIDOS', 2)") == 836
-    assert v("""select fila->>'flete' from DWM_VERSIONES where entidad = 'DWA_FACT_PEDIDOS'
-                and clave = '11078' and version = 1""") == "6.19"
+    # La dimensión como estaba al cierre de una ingesta.
+    al = """from DWM_VERSIONES where entidad = ? and ingesta_desde <= ?
+            and (ingesta_hasta is null or ingesta_hasta > ?)"""
+    precios = dict(q(f"select clave, json_extract(fila, '$.precio_lista') {al} and clave in ('6', '7', '12')",
+                     "DWA_DIM_PRODUCTO", 1, 1))
+    assert precios == {"6": 25.0, "7": 30.0, "12": 38.0}, precios
+    assert v(f"select count(*) {al}", "DWA_FACT_PEDIDOS", 1, 1) == 833
+    assert v(f"select count(*) {al}", "DWA_FACT_PEDIDOS", 2, 2) == 836
+    assert v("""select json_extract(fila, '$.flete') from DWM_VERSIONES where entidad = 'DWA_FACT_PEDIDOS'
+                and clave = '11078' and version = 1""") == 6.19
 
 
 @test("T3.13", "Bajas: sin bajas en los datos; con bajas inyectadas, baja lógica con historia y DQM")
@@ -530,12 +542,12 @@ def _():
             f.write("tabla,clave\ncustomers,WHITC\norders,11077\nproducts,999\n")
         r = subprocess.run([sys.executable, "run.py"], cwd=tmp, capture_output=True, text=True)
         assert r.returncode == 0, r.stdout[-800:]
-        c = duckdb.connect(os.path.join(tmp, "dwa.duckdb"), read_only=True)
+        c = sqlite3.connect(os.path.join(tmp, "dwa.sqlite"))
         w = lambda s: c.execute(s).fetchall()  # noqa: E731
         assert w("""select filas_leidas, filas_escritas, filas_rechazadas from DQM_PROCESOS
                     where ingesta = 2 and accion = 'BAJA'""") == [(3, 2, 1)]
-        assert w("select activo, ingesta_modif from DWA_DIM_CLIENTE where cliente_id = 'WHITC'") == [(False, 2)]
-        assert w("select activo from DWA_FACT_PEDIDOS where pedido_id = 11077") == [(False,)]
+        assert w("select activo, ingesta_modif from DWA_DIM_CLIENTE where cliente_id = 'WHITC'") == [(0, 2)]
+        assert w("select activo from DWA_FACT_PEDIDOS where pedido_id = 11077") == [(0,)]
         assert set(w("""select entidad, clave, valor_anterior, valor_nuevo from DWM_HISTORIA
                         where ingesta = 2 and campo = 'activo'""")) == {
             ("DWA_DIM_CLIENTE", "WHITC", "true", "false"), ("DWA_FACT_PEDIDOS", "11077", "true", "false")}
@@ -562,13 +574,13 @@ def _():
                 or segmento_rfm = 'Sin compras' or not (rfm_r between 1 and 5 and rfm_f between 1 and 5
                 and rfm_m between 1 and 5))""") == 0
     assert v("""select count(*) from DWA_DIM_CLIENTE where cantidad_pedidos = 0
-                and segmento_rfm is distinct from 'Sin compras'""") == 0
+                and segmento_rfm is not 'Sin compras'""") == 0
     assert v("select count(distinct segmento_rfm) from DWA_DIM_CLIENTE") >= 4
     assert v("select producto_id from DWA_DIM_PRODUCTO where ranking_ventas = 1") == \
         v("""select p.producto_id from DWA_FACT_VENTAS f join DWA_DIM_PRODUCTO p using (producto_sk)
-             group by all order by sum(f.importe_neto) desc limit 1""")
+             group by p.producto_id order by sum(f.importe_neto) desc limit 1""")
     clases = dict(q("""select clase_abc, sum(ventas_netas) / (select sum(ventas_netas) from DWA_DIM_PRODUCTO)
-                       from DWA_DIM_PRODUCTO group by all"""))
+                       from DWA_DIM_PRODUCTO group by clase_abc"""))
     assert set(clases) <= {"A", "B", "C"} and clases["A"] <= 0.80 + 1e-9 and clases["A"] + clases["B"] <= 0.95 + 1e-9, clases
     # Cada producto está en la clase que le toca por su participación acumulada.
     assert v("""select count(*) from DWA_DIM_PRODUCTO where clase_abc <> case
@@ -644,7 +656,7 @@ def _():
                 and tabla_origen = 'customers_score'""") == 8
     # Los 5 datos vacíos de world-data en países del DWA tienen incidencia (Brasil por el carácter anulado).
     vacios = q("""select p.pais, c.campo from DWA_DIM_PAIS p,
-                  (values ('capital'), ('moneda'), ('abreviatura')) c(campo)
+                  (select 'capital' as campo union all select 'moneda' union all select 'abreviatura') c
                   where (c.campo = 'capital' and p.capital is null) or (c.campo = 'moneda' and p.moneda is null)
                      or (c.campo = 'abreviatura' and p.abreviatura is null)""")
     assert len(vacios) == 5, vacios

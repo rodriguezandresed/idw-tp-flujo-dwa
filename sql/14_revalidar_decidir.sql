@@ -1,6 +1,10 @@
 -- Etapa: 2 · Ingeniería (paso 8a)
 -- Descripción: Repite la validación después de corregir, calcula los indicadores de calidad de ingesta por tabla y decide aceptar o rechazar cada una según los umbrales.
 
+-- Nueva foto de los valores, ya corregidos: V_ERRORES y V_CONTROLES la leen.
+DELETE FROM TXT_VALORES;
+INSERT INTO TXT_VALORES SELECT * FROM V_TXT_TIPADO;
+
 INSERT INTO DQM_ERRORES (ingesta, momento, tabla, fila, campo, valor, tipo_control, regla)
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'despues', tabla, fila, campo, valor, tipo_control, regla
 FROM V_ERRORES;
@@ -17,8 +21,12 @@ FROM V_CONTROLES;
 -- a TMP_ (15_tmp.sql): una tabla aceptada con errores residuales se procesa en parte.
 -- pct_filas_con_error_antes es informativo: muestra cuánto había antes de corregir.
 INSERT INTO DQM_DECISIONES (ingesta, etapa, tabla, indicador, valor, umbral, cumple, decision)
-WITH filas AS (
-    SELECT tabla, count(DISTINCT fila) AS n FROM V_TXT_TIPADO GROUP BY tabla
+-- Los errores vigentes son los recién guardados con momento 'despues'.
+WITH despues AS (
+    SELECT * FROM DQM_ERRORES WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND momento = 'despues'
+),
+filas AS (
+    SELECT tabla, count(DISTINCT fila) AS n FROM TXT_VALORES GROUP BY tabla
 ),
 ind AS (
     SELECT f.tabla, 'pct_filas_con_error_antes' AS indicador,
@@ -29,22 +37,22 @@ ind AS (
     FROM filas f
     UNION ALL
     SELECT f.tabla, 'pct_filas_con_error',
-           round(100.0 * (SELECT count(DISTINCT e.fila) FROM V_ERRORES e WHERE e.tabla = f.tabla) / f.n, 2) AS valor,
+           round(100.0 * (SELECT count(DISTINCT e.fila) FROM despues e WHERE e.tabla = f.tabla) / f.n, 2) AS valor,
            '<= 5' AS umbral
     FROM filas f
     UNION ALL
     SELECT f.tabla, 'pk_duplicadas',
-           (SELECT count(*) FROM V_ERRORES e WHERE e.tabla = f.tabla AND e.tipo_control = 'PK'), '= 0'
+           (SELECT count(*) FROM despues e WHERE e.tabla = f.tabla AND e.tipo_control = 'PK'), '= 0'
     FROM filas f
     UNION ALL
     SELECT f.tabla, 'errores_en_clave',
-           (SELECT count(*) FROM V_ERRORES e JOIN MET_FORMATO m ON m.tabla = e.tabla AND lower(m.campo) = lower(e.campo)
+           (SELECT count(*) FROM despues e JOIN MET_FORMATO m ON m.tabla = e.tabla AND lower(m.campo) = lower(e.campo)
             WHERE e.tabla = f.tabla AND m.es_pk AND e.tipo_control IN ('FORMATO', 'NULO')), '= 0'
     FROM filas f
 ),
 evaluado AS (
-    SELECT *, CASE WHEN umbral = '<= 5' THEN valor <= 5 WHEN umbral = '= 0' THEN valor = 0 END AS cumple FROM ind
+    SELECT ind.*, CASE WHEN umbral = '<= 5' THEN valor <= 5 WHEN umbral = '= 0' THEN valor = 0 END AS cumple FROM ind
 )
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'INGESTA', tabla, indicador, valor, umbral, cumple,
-       CASE WHEN bool_and(cumple) OVER (PARTITION BY tabla) THEN 'ACEPTADA' ELSE 'RECHAZADA' END
+       CASE WHEN min(cumple) OVER (PARTITION BY tabla) = 1 THEN 'ACEPTADA' ELSE 'RECHAZADA' END
 FROM evaluado;

@@ -1,5 +1,5 @@
 -- Etapa: 4 · Publicación (paso 13)
--- Descripción: Registra los tres tableros Streamlit (producto de datos, DQM e incidencias por área) en la Metadata y deja su huella de publicación en el DQM. Los tableros leen dwa.duckdb directamente.
+-- Descripción: Registra los tres tableros Streamlit (producto de datos, DQM e incidencias por área) en la Metadata y deja su huella de publicación en el DQM. Los tableros leen dwa.sqlite directamente.
 
 CREATE TABLE IF NOT EXISTS MET_TABLEROS (
     tablero      VARCHAR PRIMARY KEY,

@@ -4,7 +4,8 @@
 DELETE FROM DQM_INCIDENCIAS WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO);
 
 -- Qué significa cada regla de corrección para el área: el problema y qué hacer si el DWA quedó sin dato.
-CREATE OR REPLACE TEMP VIEW i_regla (regla, problema, accion_sin_dato) AS VALUES
+DROP VIEW IF EXISTS i_regla;
+CREATE TEMP VIEW i_regla (regla, problema, accion_sin_dato) AS VALUES
 ('FECHA_CENTINELA', 'Fecha 1900-00-00 inexistente', 'Cargar la fecha real del pedido'),
 ('PAIS_SINONIMO', 'País cargado como código en lugar del nombre', NULL),
 ('CP_CERO', 'Código postal sin el cero inicial', NULL),
@@ -37,7 +38,7 @@ INSERT INTO DQM_INCIDENCIAS
 SELECT e.ingesta, r.area,
        CASE WHEN e.momento = 'aviso' THEN 'A verificar' ELSE 'Rechazado' END,
        'error', e.tabla,
-       CASE WHEN e.tipo_control = 'COMPARACION' THEN split_part(e.valor, ' ', 1) ELSE e.valor END,
+       CASE WHEN e.tipo_control = 'COMPARACION' THEN substr(e.valor, 1, instr(e.valor || ' ', ' ') - 1) ELSE e.valor END,
        e.campo, CASE WHEN e.momento = 'aviso' THEN NULL ELSE e.valor END, NULL,
        e.tipo_control || ': ' || e.regla,
        CASE WHEN e.tipo_control = 'COMPARACION' THEN 'Confirmar si el pedido existe: reenviarlo con sus datos o darlo de baja'
@@ -51,28 +52,23 @@ FROM DQM_ERRORES e
 JOIN MET_RESPONSABLES r ON r.tabla_origen = e.tabla
 WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND (e.momento <> 'antes' OR e.tipo_control = 'BAJA');
 
--- 3) Datos que faltan en el DWA y ninguna fuente trae: score de clientes y datos de world-data de los países del DWA.
--- Los campos se leen por nombre desde la fila en JSON porque recién existen desde la Ingesta2 (33 y 34).
+-- 3) Datos que faltan en el DWA y ninguna fuente trae: score de clientes y datos de world-data de los
+-- países del DWA. Las vistas V_SCORE_FALTANTE y V_PAIS_FALTANTE están vacías hasta la Ingesta2 (33 y 34).
 INSERT INTO DQM_INCIDENCIAS
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), r.area, 'Falta el dato', 'faltante', 'customers_score',
-       c.cliente_id, 'score', NULL, NULL, 'Cliente sin fila en customers_score', 'Enviar el score del cliente',
+       f.cliente_id, 'score', NULL, NULL, 'Cliente sin fila en customers_score', 'Enviar el score del cliente',
        'ningún otro dato del DWA determina el score'
-FROM DWA_DIM_CLIENTE c JOIN MET_RESPONSABLES r ON r.tabla_origen = 'customers_score'
-WHERE (to_json(c) ->> 'score') IS NULL
-  AND EXISTS (SELECT 1 FROM DWA_DIM_CLIENTE x WHERE (to_json(x) ->> 'score') IS NOT NULL);
+FROM V_SCORE_FALTANTE f JOIN MET_RESPONSABLES r ON r.tabla_origen = 'customers_score';
 
 INSERT INTO DQM_INCIDENCIAS
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), r.area, 'Falta el dato', 'faltante', 'world_data',
-       p.pais, t.campo, NULL, NULL, 'Dato vacío en world-data para un país del DWA', 'Completar el dato en el archivo',
+       f.pais, f.campo, NULL, NULL, 'Dato vacío en world-data para un país del DWA', 'Completar el dato en el archivo',
        'la celda llega vacía en el origen'
-FROM DWA_DIM_PAIS p
-CROSS JOIN (VALUES ('capital'), ('moneda'), ('abreviatura'), ('poblacion'), ('pbi')) t(campo)
+FROM V_PAIS_FALTANTE f
 JOIN MET_RESPONSABLES r ON r.tabla_origen = 'world_data'
-WHERE (to_json(p) ->> 'nombre_world') IS NOT NULL
-  AND (to_json(p) ->> t.campo) IS NULL
   -- Un dato que ya anuló una corrección (carácter ilegible) no se repite.
-  AND NOT EXISTS (SELECT 1 FROM DQM_INCIDENCIAS i WHERE i.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
-                  AND i.tabla_origen = 'world_data' AND i.clave = p.pais AND i.campo = t.campo);
+WHERE NOT EXISTS (SELECT 1 FROM DQM_INCIDENCIAS i WHERE i.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
+                  AND i.tabla_origen = 'world_data' AND i.clave = f.pais AND i.campo = f.campo);
 
 DROP VIEW i_regla;
 

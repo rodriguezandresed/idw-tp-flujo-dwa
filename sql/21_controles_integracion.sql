@@ -1,18 +1,19 @@
 -- Etapa: 2 · Ingeniería (paso 8b)
 -- Descripción: Controles de integración del conjunto de tablas TMP_ contra TMP_ y DWA (integridad referencial e indicadores de comparación TXT vs TMP); decide aceptar o rechazar cada tabla y si la ingesta se procesa total, parcialmente o se cancela.
 
--- integra(t): la tabla t pasó los controles de integración de la ingesta en curso y la
--- ingesta no fue cancelada.
-CREATE OR REPLACE MACRO integra(t) AS EXISTS (
-    SELECT 1 FROM DQM_DECISIONES d
-    WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND d.etapa = 'INTEGRACION'
-      AND d.tabla = t AND d.decision = 'ACEPTADA')
+-- V_INTEGRA: tablas que pasaron los controles de integración de la ingesta en curso, si la
+-- ingesta no fue cancelada. La carga del DWA solo lee las TMP_ que están acá.
+DROP VIEW IF EXISTS V_INTEGRA;
+CREATE VIEW V_INTEGRA AS
+SELECT d.tabla FROM DQM_DECISIONES d
+WHERE d.ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND d.etapa = 'INTEGRACION'
+  AND d.decision = 'ACEPTADA'
   AND NOT EXISTS (
     SELECT 1 FROM DQM_DECISIONES g
     WHERE g.ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND g.etapa = 'INGESTA_GLOBAL' AND g.decision = 'CANCELADA');
 
 -- Claves disponibles para referenciar: las de esta ingesta (TMP_) más las ya cargadas (DWA).
-CREATE OR REPLACE TEMP VIEW ref AS
+CREATE TEMP VIEW ref AS
           SELECT 'customers' tabla, customerID valor FROM TMP_CUSTOMERS
 UNION ALL SELECT 'employees', CAST(employeeID AS VARCHAR) FROM TMP_EMPLOYEES
 UNION ALL SELECT 'shippers', CAST(shipperid AS VARCHAR) FROM TMP_SHIPPERS
@@ -59,36 +60,42 @@ FROM (
     SELECT 'TXT_ORDER_DETAILS', 'quantity', 'suma de quantity TXT = TMP',
            (SELECT count(*) FROM TMP_ORDER_DETAILS),
            abs((SELECT coalesce(sum(CAST(quantity AS INTEGER)), 0) FROM TXT_ORDER_DETAILS
-                WHERE NOT rechazada('order_details', fila))
+                WHERE fila NOT IN (SELECT e.fila FROM DQM_ERRORES e
+                                   WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND e.momento = 'despues'
+                                     AND e.tabla = 'order_details' AND e.fila IS NOT NULL))
              - (SELECT coalesce(sum(quantity), 0) FROM TMP_ORDER_DETAILS))
 );
 
 -- Pedidos sin líneas: se informan (en la Ingesta1 son 11078 a 11080), no bloquean.
 INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'despues', 'orders', 'orderID', 'COMPARACION', 'pedidos sin líneas (informativo)',
-       count(*), count(*) FILTER (WHERE orderID NOT IN (SELECT orderID FROM TMP_ORDER_DETAILS)),
-       round(100.0 * count(*) FILTER (WHERE orderID NOT IN (SELECT orderID FROM TMP_ORDER_DETAILS)) / count(*), 2)
-FROM TMP_ORDERS HAVING count(*) > 0;
+SELECT * FROM (
+    SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'despues', 'orders', 'orderID', 'COMPARACION', 'pedidos sin líneas (informativo)',
+           count(*) AS evaluadas, count(*) FILTER (WHERE orderID NOT IN (SELECT orderID FROM TMP_ORDER_DETAILS)),
+           round(100.0 * count(*) FILTER (WHERE orderID NOT IN (SELECT orderID FROM TMP_ORDER_DETAILS)) / count(*), 2)
+    FROM TMP_ORDERS) AS r
+WHERE r.evaluadas > 0;
 
 -- Aviso: pedido sin líneas cuya cabecera (cliente, vendedor, transportista, flete y envío)
 -- copia la de otro pedido con líneas. En la Ingesta1 son 11078 a 11080, copias de 11075 a
 -- 11077: se cargan (D9) y la Ingesta2 los reemplaza. Informativo, no bloquea.
-CREATE OR REPLACE TEMP VIEW copias AS
+CREATE TEMP VIEW copias AS
 SELECT s.orderID AS pedido, min(o.orderID) AS original
 FROM TMP_ORDERS s
 JOIN TMP_ORDERS o ON o.orderID <> s.orderID
- AND o.customerID IS NOT DISTINCT FROM s.customerID AND o.employeeID IS NOT DISTINCT FROM s.employeeID
- AND o.shipVia IS NOT DISTINCT FROM s.shipVia AND o.freight IS NOT DISTINCT FROM s.freight
- AND o.shipName IS NOT DISTINCT FROM s.shipName AND o.shipAddress IS NOT DISTINCT FROM s.shipAddress
+ AND o.customerID IS s.customerID AND o.employeeID IS s.employeeID
+ AND o.shipVia IS s.shipVia AND o.freight IS s.freight
+ AND o.shipName IS s.shipName AND o.shipAddress IS s.shipAddress
 WHERE s.orderID NOT IN (SELECT orderID FROM TMP_ORDER_DETAILS)
   AND o.orderID IN (SELECT orderID FROM TMP_ORDER_DETAILS)
 GROUP BY s.orderID;
 
 INSERT INTO DQM_CONTROLES (ingesta, momento, tabla, campo, tipo_control, regla, evaluadas, errores, pct_error)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'aviso', 'orders', 'orderID', 'COMPARACION',
-       'cabecera copiada de otro pedido, sin líneas', count(*), (SELECT count(*) FROM copias),
-       round(100.0 * (SELECT count(*) FROM copias) / count(*), 2)
-FROM TMP_ORDERS HAVING count(*) > 0;
+SELECT * FROM (
+    SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'aviso', 'orders', 'orderID', 'COMPARACION',
+           'cabecera copiada de otro pedido, sin líneas', count(*) AS evaluadas, (SELECT count(*) FROM copias),
+           round(100.0 * (SELECT count(*) FROM copias) / count(*), 2)
+    FROM TMP_ORDERS) AS r
+WHERE r.evaluadas > 0;
 INSERT INTO DQM_ERRORES (ingesta, momento, tabla, fila, campo, valor, tipo_control, regla)
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'aviso', 'orders', NULL, 'orderID',
        CAST(pedido AS VARCHAR) || ' = ' || CAST(original AS VARCHAR), 'COMPARACION', 'cabecera copiada de otro pedido, sin líneas'
@@ -123,7 +130,7 @@ evaluado AS (
                    ELSE valor = 0 END AS cumple FROM ind
 )
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'INTEGRACION', tabla, indicador, valor, umbral, cumple,
-       CASE WHEN bool_and(cumple) OVER (PARTITION BY tabla) THEN 'ACEPTADA' ELSE 'RECHAZADA' END
+       CASE WHEN min(cumple) OVER (PARTITION BY tabla) = 1 THEN 'ACEPTADA' ELSE 'RECHAZADA' END
 FROM evaluado;
 
 -- Decisión sobre la ingesta completa (paso 9d):
@@ -147,3 +154,7 @@ FROM (SELECT 'tablas_rechazadas' AS indicador, tablas_rech AS valor, '= 0' AS um
       SELECT 'filas_rechazadas', filas_rech, 'informativo', NULL FROM r);
 
 DROP VIEW ref;
+
+INSERT INTO MET_DESCRIPCIONES (tabla, campo, capa, descripcion)
+SELECT 'V_INTEGRA', '*', 'DQM', 'Tablas que pasaron los controles de integración de la ingesta en curso (no cancelada)'
+WHERE NOT EXISTS (SELECT 1 FROM MET_DESCRIPCIONES WHERE tabla = 'V_INTEGRA' AND campo = '*');

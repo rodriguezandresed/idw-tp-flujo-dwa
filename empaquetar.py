@@ -13,7 +13,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 os.chdir(AQUI)
 SALIDA = "entrega-idw.zip"
 
-ARCHIVOS = ["dwa.duckdb", "run.py", "tests.py", "figuras.py", "requirements.txt", "informe-idw.pdf", "informe-idw.Rmd"]
+ARCHIVOS = ["dwa.sqlite", "run.py", "tests.py", "figuras.py", "requirements.txt", "informe-idw.pdf", "informe-idw.Rmd"]
 CARPETAS = ["sql", "tablero", "Datos-20261119/ingesta1/ingesta1", "Datos-20261119/ingesta2/ingesta2"]
 EXTRA = ["Datos-20261119/northwind-er-diagram.png"]
 
@@ -28,10 +28,10 @@ import glob  # noqa: E402
 mtime = os.path.getmtime
 fuentes = glob.glob("sql/*.sql") + ["run.py"]
 informe = ["informe-idw.Rmd", "tests.py"] + glob.glob("tablero/*.py") + glob.glob("fig_*")
-viejos = [f for f in fuentes if mtime(f) > mtime("dwa.duckdb")]
+viejos = [f for f in fuentes if mtime(f) > mtime("dwa.sqlite")]
 if viejos:
     sys.exit(f"La base es anterior a {viejos}: correr python run.py.")
-viejos = [f for f in fuentes + informe + ["dwa.duckdb"] if mtime(f) > mtime("informe-idw.pdf")]
+viejos = [f for f in fuentes + informe + ["dwa.sqlite"] if mtime(f) > mtime("informe-idw.pdf")]
 if viejos:
     sys.exit(f"El PDF es anterior a {viejos}: knitear informe-idw.Rmd.")
 

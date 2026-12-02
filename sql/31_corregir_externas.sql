@@ -4,15 +4,15 @@
 -- R5 · SCORE_FUERA_DOMINIO. MEREP aparece con 4 y con 0; 0 es el único valor fuera de
 -- 1 a 5 en todo el archivo: vale el 4.
 INSERT INTO DQM_CORRECCIONES (ingesta, tabla, fila, clave, campo, regla, valor_anterior, valor_nuevo, evidencia)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'customers_score', s.fila, s.customerID, 'score', 'SCORE_FUERA_DOMINIO', s.score,
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'customers_score', v.fila, v.customerID, 'score', 'SCORE_FUERA_DOMINIO', v.score,
        CASE WHEN v.n > 0 THEN '(fila eliminada)' ELSE NULL END,
        CASE WHEN v.n > 0 THEN 'score fuera de 1 a 5 y la clave tiene otra fila con score válido'
             ELSE 'score fuera de 1 a 5; sin otro valor disponible' END
-FROM TXT_CUSTOMERS_SCORE s
-JOIN V_ERRORES e ON e.tabla = 'customers_score' AND e.fila = s.fila AND e.campo = 'score' AND e.tipo_control = 'DOMINIO'
-CROSS JOIN LATERAL (
-    SELECT count(*) AS n FROM TXT_CUSTOMERS_SCORE o
-    WHERE o.customerID = s.customerID AND o.fila <> s.fila AND TRY_CAST(o.score AS INTEGER) BETWEEN 1 AND 5) v;
+FROM (SELECT s.*,
+             (SELECT count(*) FROM TXT_CUSTOMERS_SCORE o
+              WHERE o.customerID = s.customerID AND o.fila <> s.fila AND trim(o.score) IN ('1', '2', '3', '4', '5')) AS n
+      FROM TXT_CUSTOMERS_SCORE s) AS v
+JOIN V_ERRORES e ON e.tabla = 'customers_score' AND e.fila = v.fila AND e.campo = 'score' AND e.tipo_control = 'DOMINIO';
 
 DELETE FROM TXT_CUSTOMERS_SCORE
 WHERE fila IN (SELECT fila FROM DQM_CORRECCIONES
@@ -38,13 +38,14 @@ LEFT JOIN V_CLAVE_FILA k USING (tabla, fila)
 JOIN MET_FORMATO m ON m.tabla = e.tabla AND lower(m.campo) = lower(e.campo)
 WHERE e.tipo_control = 'TEXTO' AND e.tabla = 'world_data' AND NOT m.es_pk;
 
-CREATE OR REPLACE TEMP VIEW c AS
+DROP VIEW IF EXISTS c;
+CREATE TEMP VIEW c AS
 SELECT * FROM DQM_CORRECCIONES
 WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND regla = 'CARACTER_CORRUPTO' AND tabla = 'world_data';
-UPDATE TXT_WORLD_DATA t SET capital = NULL FROM c WHERE c.campo = 'capital' AND c.fila = t.fila;
-UPDATE TXT_WORLD_DATA t SET ciudad_mayor = NULL FROM c WHERE c.campo = 'ciudad_mayor' AND c.fila = t.fila;
-UPDATE TXT_WORLD_DATA t SET idioma_oficial = NULL FROM c WHERE c.campo = 'idioma_oficial' AND c.fila = t.fila;
-UPDATE TXT_WORLD_DATA t SET abreviatura = NULL FROM c WHERE c.campo = 'abreviatura' AND c.fila = t.fila;
-UPDATE TXT_WORLD_DATA t SET moneda = NULL FROM c WHERE c.campo = 'moneda' AND c.fila = t.fila;
-UPDATE TXT_WORLD_DATA t SET codigo_telefonico = NULL FROM c WHERE c.campo = 'codigo_telefonico' AND c.fila = t.fila;
+UPDATE TXT_WORLD_DATA AS t SET capital = NULL FROM c WHERE c.campo = 'capital' AND c.fila = t.fila;
+UPDATE TXT_WORLD_DATA AS t SET ciudad_mayor = NULL FROM c WHERE c.campo = 'ciudad_mayor' AND c.fila = t.fila;
+UPDATE TXT_WORLD_DATA AS t SET idioma_oficial = NULL FROM c WHERE c.campo = 'idioma_oficial' AND c.fila = t.fila;
+UPDATE TXT_WORLD_DATA AS t SET abreviatura = NULL FROM c WHERE c.campo = 'abreviatura' AND c.fila = t.fila;
+UPDATE TXT_WORLD_DATA AS t SET moneda = NULL FROM c WHERE c.campo = 'moneda' AND c.fila = t.fila;
+UPDATE TXT_WORLD_DATA AS t SET codigo_telefonico = NULL FROM c WHERE c.campo = 'codigo_telefonico' AND c.fila = t.fila;
 DROP VIEW c;

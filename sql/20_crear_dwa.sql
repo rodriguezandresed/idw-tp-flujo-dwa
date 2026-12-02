@@ -8,8 +8,8 @@
 -- propia, porque todo lo descriptivo del pedido ya es otra dimensión (cliente, vendedor,
 -- transportista, fechas, destino). DWA_DIM_CLIENTE y DWA_DIM_DESTINO apuntan a DWA_DIM_PAIS
 -- (pais_sk): en ese tramo el modelo es copo de nieve.
--- Claves subrogadas (_sk) UUID v7 en las dimensiones (ordenables por momento de alta);
--- la clave de negocio (_id) se conserva. DWA_DIM_TIEMPO usa clave inteligente AAAAMMDD.
+-- Claves subrogadas (_sk) enteras autonuméricas en las dimensiones (INTEGER PRIMARY KEY:
+-- crecen con el orden de alta); la clave de negocio (_id) se conserva. DWA_DIM_TIEMPO usa clave inteligente AAAAMMDD.
 -- ingesta_alta / ingesta_modif: en qué ingesta entró o cambió por última vez la fila.
 -- activo: baja lógica (Ingesta2 no trae bajas).
 
@@ -27,14 +27,14 @@ CREATE TABLE DWA_DIM_TIEMPO (
 );
 
 CREATE TABLE DWA_DIM_PAIS (
-    pais_sk        UUID DEFAULT uuidv7() PRIMARY KEY,
+    pais_sk        INTEGER PRIMARY KEY,
     pais           VARCHAR NOT NULL UNIQUE,
     ingesta_alta   INTEGER,
     ingesta_modif  INTEGER
 );
 
 CREATE TABLE DWA_DIM_TRANSPORTISTA (
-    transportista_sk  UUID DEFAULT uuidv7() PRIMARY KEY,
+    transportista_sk  INTEGER PRIMARY KEY,
     transportista_id  INTEGER NOT NULL UNIQUE,
     nombre            VARCHAR,
     telefono          VARCHAR,
@@ -44,7 +44,7 @@ CREATE TABLE DWA_DIM_TRANSPORTISTA (
 );
 
 CREATE TABLE DWA_DIM_EMPLEADO (
-    empleado_sk       UUID DEFAULT uuidv7() PRIMARY KEY,
+    empleado_sk       INTEGER PRIMARY KEY,
     empleado_id       INTEGER NOT NULL UNIQUE,
     apellido          VARCHAR,
     nombre            VARCHAR,
@@ -62,7 +62,7 @@ CREATE TABLE DWA_DIM_EMPLEADO (
 );
 
 CREATE TABLE DWA_DIM_PRODUCTO (
-    producto_sk          UUID DEFAULT uuidv7() PRIMARY KEY,
+    producto_sk          INTEGER PRIMARY KEY,
     producto_id          INTEGER NOT NULL UNIQUE,
     nombre               VARCHAR,
     categoria_id         INTEGER,
@@ -83,7 +83,7 @@ CREATE TABLE DWA_DIM_PRODUCTO (
 );
 
 CREATE TABLE DWA_DIM_CLIENTE (
-    cliente_sk        UUID DEFAULT uuidv7() PRIMARY KEY,
+    cliente_sk        INTEGER PRIMARY KEY,
     cliente_id        VARCHAR NOT NULL UNIQUE,
     empresa           VARCHAR,
     contacto          VARCHAR,
@@ -93,7 +93,7 @@ CREATE TABLE DWA_DIM_CLIENTE (
     region            VARCHAR,
     codigo_postal     VARCHAR,
     pais              VARCHAR,
-    pais_sk           UUID,
+    pais_sk           INTEGER,
     telefono          VARCHAR,
     cantidad_pedidos  INTEGER,               -- enriquecimiento
     ventas_totales    DOUBLE,                -- enriquecimiento
@@ -112,14 +112,14 @@ CREATE TABLE DWA_DIM_CLIENTE (
 -- Destino del envío: una fila por combinación distinta de destinatario y dirección. No
 -- cambia: otra dirección es otro destino. Un pedido que cambia de destino cambia de destino_sk.
 CREATE TABLE DWA_DIM_DESTINO (
-    destino_sk           UUID DEFAULT uuidv7() PRIMARY KEY,
+    destino_sk           INTEGER PRIMARY KEY,
     nombre_envio         VARCHAR,
     direccion_envio      VARCHAR,
     ciudad_envio         VARCHAR,
     region_envio         VARCHAR,
     codigo_postal_envio  VARCHAR,
     pais_envio           VARCHAR,
-    pais_sk              UUID,
+    pais_sk              INTEGER,
     ingesta_alta         INTEGER,
     ingesta_modif        INTEGER
 );
@@ -129,11 +129,11 @@ CREATE TABLE DWA_DIM_DESTINO (
 -- degenerada y la clave.
 CREATE TABLE DWA_FACT_PEDIDOS (
     pedido_id           INTEGER PRIMARY KEY,
-    cliente_sk          UUID,
-    empleado_sk         UUID,
-    transportista_sk    UUID,
-    destino_sk          UUID,
-    pais_envio_sk       UUID,
+    cliente_sk          INTEGER,
+    empleado_sk         INTEGER,
+    transportista_sk    INTEGER,
+    destino_sk          INTEGER,
+    pais_envio_sk       INTEGER,
     fecha_pedido_sk     INTEGER,
     fecha_requerida_sk  INTEGER,
     fecha_envio_sk      INTEGER,
@@ -151,12 +151,12 @@ CREATE TABLE DWA_FACT_PEDIDOS (
 
 CREATE TABLE DWA_FACT_VENTAS (
     pedido_id         INTEGER NOT NULL,      -- dimensión degenerada
-    producto_sk       UUID NOT NULL,
-    cliente_sk        UUID,
-    empleado_sk       UUID,
-    transportista_sk  UUID,
-    destino_sk        UUID,
-    pais_envio_sk     UUID,
+    producto_sk       INTEGER NOT NULL,
+    cliente_sk        INTEGER,
+    empleado_sk       INTEGER,
+    transportista_sk  INTEGER,
+    destino_sk        INTEGER,
+    pais_envio_sk     INTEGER,
     fecha_pedido_sk   INTEGER,
     fecha_envio_sk    INTEGER,
     precio_unitario   DECIMAL(10, 2),
@@ -174,7 +174,7 @@ CREATE TABLE DWA_FACT_VENTAS (
 
 -- Capa de Memoria: historia de cada campo modificado.
 CREATE TABLE DWM_HISTORIA (
-    historia_id     UUID DEFAULT uuidv7() PRIMARY KEY,
+    historia_id     INTEGER PRIMARY KEY AUTOINCREMENT,
     entidad         VARCHAR NOT NULL,
     clave           VARCHAR NOT NULL,
     campo           VARCHAR NOT NULL,
@@ -189,12 +189,12 @@ CREATE TABLE DWM_HISTORIA (
 -- agregan después (score, datos de world-data) no cambien la estructura. El DWA guarda
 -- el valor vigente; esta tabla permite ver una dimensión como estaba en una ingesta.
 CREATE TABLE DWM_VERSIONES (
-    version_id      UUID DEFAULT uuidv7() PRIMARY KEY,
+    version_id      INTEGER PRIMARY KEY AUTOINCREMENT,
     entidad         VARCHAR NOT NULL,
     clave           VARCHAR NOT NULL,
     version         INTEGER NOT NULL,
     motivo          VARCHAR NOT NULL,        -- ALTA | MODIFICACION | BAJA
-    fila            JSON NOT NULL,
+    fila            TEXT NOT NULL,           -- JSON
     ingesta_desde   INTEGER NOT NULL,
     ingesta_hasta   INTEGER,                 -- NULL = vigente
     vigente_desde   TIMESTAMP NOT NULL,
@@ -203,13 +203,201 @@ CREATE TABLE DWM_VERSIONES (
     UNIQUE (entidad, clave, version)
 );
 
--- La dimensión como estaba al cierre de una ingesta.
-CREATE OR REPLACE MACRO dwm_al(ent, ing) AS TABLE
-SELECT clave, version, motivo, fila FROM DWM_VERSIONES
-WHERE entidad = ent AND ingesta_desde <= ing AND (ingesta_hasta IS NULL OR ingesta_hasta > ing);
+-- La dimensión como estaba al cierre de una ingesta N se lee así (ejemplo con N = 1):
+--   SELECT clave, version, motivo, fila FROM DWM_VERSIONES
+--   WHERE entidad = 'DWA_DIM_CLIENTE' AND ingesta_desde <= 1 AND (ingesta_hasta IS NULL OR ingesta_hasta > 1);
+
+-- Cada fila de dimensión y cada pedido como (entidad, clave, fila JSON): base del versionado
+-- de DWM_VERSIONES (25_memoria.sql). 33 y 34 la redefinen cuando agregan columnas.
+DROP VIEW IF EXISTS V_FILAS_DIM;
+CREATE VIEW V_FILAS_DIM AS
+SELECT 'DWA_DIM_PAIS' AS entidad, d.pais AS clave, d.ingesta_alta, d.ingesta_modif, 1 AS activo,
+       json_object(
+        'pais_sk', d.pais_sk, 'pais', d.pais, 'ingesta_alta', d.ingesta_alta, 'ingesta_modif', d.ingesta_modif) AS fila
+FROM DWA_DIM_PAIS d
+UNION ALL SELECT 'DWA_DIM_TRANSPORTISTA' AS entidad, CAST(d.transportista_id AS VARCHAR) AS clave, d.ingesta_alta, d.ingesta_modif, d.activo AS activo,
+       json_object(
+        'transportista_sk', d.transportista_sk, 'transportista_id', d.transportista_id, 'nombre', d.nombre, 'telefono', d.telefono,
+        'activo', d.activo, 'ingesta_alta', d.ingesta_alta, 'ingesta_modif', d.ingesta_modif) AS fila
+FROM DWA_DIM_TRANSPORTISTA d
+UNION ALL SELECT 'DWA_DIM_EMPLEADO' AS entidad, CAST(d.empleado_id AS VARCHAR) AS clave, d.ingesta_alta, d.ingesta_modif, d.activo AS activo,
+       json_object(
+        'empleado_sk', d.empleado_sk, 'empleado_id', d.empleado_id, 'apellido', d.apellido, 'nombre', d.nombre,
+        'cargo', d.cargo, 'fecha_nacimiento', d.fecha_nacimiento, 'fecha_ingreso', d.fecha_ingreso, 'ciudad', d.ciudad,
+        'pais', d.pais, 'jefe_id', d.jefe_id, 'jefe_nombre', d.jefe_nombre, 'antiguedad_anios', d.antiguedad_anios,
+        'activo', d.activo, 'ingesta_alta', d.ingesta_alta, 'ingesta_modif', d.ingesta_modif) AS fila
+FROM DWA_DIM_EMPLEADO d
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS entidad, CAST(d.producto_id AS VARCHAR) AS clave, d.ingesta_alta, d.ingesta_modif, d.activo AS activo,
+       json_object(
+        'producto_sk', d.producto_sk, 'producto_id', d.producto_id, 'nombre', d.nombre, 'categoria_id', d.categoria_id,
+        'categoria', d.categoria, 'proveedor_id', d.proveedor_id, 'proveedor', d.proveedor, 'pais_proveedor', d.pais_proveedor,
+        'cantidad_por_unidad', d.cantidad_por_unidad, 'precio_lista', d.precio_lista, 'discontinuado', d.discontinuado, 'ventas_netas', d.ventas_netas,
+        'ranking_ventas', d.ranking_ventas, 'participacion_acum', d.participacion_acum, 'clase_abc', d.clase_abc, 'activo', d.activo,
+        'ingesta_alta', d.ingesta_alta, 'ingesta_modif', d.ingesta_modif) AS fila
+FROM DWA_DIM_PRODUCTO d
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS entidad, d.cliente_id AS clave, d.ingesta_alta, d.ingesta_modif, d.activo AS activo,
+       json_object(
+        'cliente_sk', d.cliente_sk, 'cliente_id', d.cliente_id, 'empresa', d.empresa, 'contacto', d.contacto,
+        'cargo_contacto', d.cargo_contacto, 'direccion', d.direccion, 'ciudad', d.ciudad, 'region', d.region,
+        'codigo_postal', d.codigo_postal, 'pais', d.pais, 'pais_sk', d.pais_sk, 'telefono', d.telefono,
+        'cantidad_pedidos', d.cantidad_pedidos, 'ventas_totales', d.ventas_totales, 'primera_compra', d.primera_compra, 'ultima_compra', d.ultima_compra,
+        'recencia_dias', d.recencia_dias, 'rfm_r', d.rfm_r, 'rfm_f', d.rfm_f, 'rfm_m', d.rfm_m,
+        'segmento_rfm', d.segmento_rfm, 'activo', d.activo, 'ingesta_alta', d.ingesta_alta, 'ingesta_modif', d.ingesta_modif) AS fila
+FROM DWA_DIM_CLIENTE d
+UNION ALL SELECT 'DWA_DIM_DESTINO' AS entidad, CAST(d.destino_sk AS VARCHAR) AS clave, d.ingesta_alta, d.ingesta_modif, 1 AS activo,
+       json_object(
+        'destino_sk', d.destino_sk, 'nombre_envio', d.nombre_envio, 'direccion_envio', d.direccion_envio, 'ciudad_envio', d.ciudad_envio,
+        'region_envio', d.region_envio, 'codigo_postal_envio', d.codigo_postal_envio, 'pais_envio', d.pais_envio, 'pais_sk', d.pais_sk,
+        'ingesta_alta', d.ingesta_alta, 'ingesta_modif', d.ingesta_modif) AS fila
+FROM DWA_DIM_DESTINO d
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS entidad, CAST(d.pedido_id AS VARCHAR) AS clave, d.ingesta_alta, d.ingesta_modif, d.activo AS activo,
+       json_object(
+        'pedido_id', d.pedido_id, 'cliente_sk', d.cliente_sk, 'empleado_sk', d.empleado_sk, 'transportista_sk', d.transportista_sk,
+        'destino_sk', d.destino_sk, 'pais_envio_sk', d.pais_envio_sk, 'fecha_pedido_sk', d.fecha_pedido_sk, 'fecha_requerida_sk', d.fecha_requerida_sk,
+        'fecha_envio_sk', d.fecha_envio_sk, 'flete', d.flete, 'cantidad_lineas', d.cantidad_lineas, 'unidades', d.unidades,
+        'importe_bruto', d.importe_bruto, 'importe_total', d.importe_total, 'dias_entrega', d.dias_entrega, 'entrega_tardia', d.entrega_tardia,
+        'activo', d.activo, 'ingesta_alta', d.ingesta_alta, 'ingesta_modif', d.ingesta_modif) AS fila
+FROM DWA_FACT_PEDIDOS d;
+
+-- Todas las columnas del DWA en formato largo (tabla, campo, valor): base del perfilado del
+-- DWA (24_perfilar_dwa.sql). 33 y 34 la redefinen cuando agregan columnas.
+DROP VIEW IF EXISTS V_DWA_LARGO;
+CREATE VIEW V_DWA_LARGO AS
+SELECT 'DWA_DIM_TIEMPO' AS tabla, 'fecha_sk' AS campo, fecha_sk AS valor FROM DWA_DIM_TIEMPO
+UNION ALL SELECT 'DWA_DIM_TIEMPO' AS tabla, 'fecha' AS campo, fecha AS valor FROM DWA_DIM_TIEMPO
+UNION ALL SELECT 'DWA_DIM_TIEMPO' AS tabla, 'anio' AS campo, anio AS valor FROM DWA_DIM_TIEMPO
+UNION ALL SELECT 'DWA_DIM_TIEMPO' AS tabla, 'trimestre' AS campo, trimestre AS valor FROM DWA_DIM_TIEMPO
+UNION ALL SELECT 'DWA_DIM_TIEMPO' AS tabla, 'mes' AS campo, mes AS valor FROM DWA_DIM_TIEMPO
+UNION ALL SELECT 'DWA_DIM_TIEMPO' AS tabla, 'nombre_mes' AS campo, nombre_mes AS valor FROM DWA_DIM_TIEMPO
+UNION ALL SELECT 'DWA_DIM_TIEMPO' AS tabla, 'dia' AS campo, dia AS valor FROM DWA_DIM_TIEMPO
+UNION ALL SELECT 'DWA_DIM_TIEMPO' AS tabla, 'dia_semana' AS campo, dia_semana AS valor FROM DWA_DIM_TIEMPO
+UNION ALL SELECT 'DWA_DIM_TIEMPO' AS tabla, 'nombre_dia' AS campo, nombre_dia AS valor FROM DWA_DIM_TIEMPO
+UNION ALL SELECT 'DWA_DIM_TIEMPO' AS tabla, 'fin_de_semana' AS campo, fin_de_semana AS valor FROM DWA_DIM_TIEMPO
+UNION ALL SELECT 'DWA_DIM_PAIS' AS tabla, 'pais_sk' AS campo, pais_sk AS valor FROM DWA_DIM_PAIS
+UNION ALL SELECT 'DWA_DIM_PAIS' AS tabla, 'pais' AS campo, pais AS valor FROM DWA_DIM_PAIS
+UNION ALL SELECT 'DWA_DIM_PAIS' AS tabla, 'ingesta_alta' AS campo, ingesta_alta AS valor FROM DWA_DIM_PAIS
+UNION ALL SELECT 'DWA_DIM_PAIS' AS tabla, 'ingesta_modif' AS campo, ingesta_modif AS valor FROM DWA_DIM_PAIS
+UNION ALL SELECT 'DWA_DIM_TRANSPORTISTA' AS tabla, 'transportista_sk' AS campo, transportista_sk AS valor FROM DWA_DIM_TRANSPORTISTA
+UNION ALL SELECT 'DWA_DIM_TRANSPORTISTA' AS tabla, 'transportista_id' AS campo, transportista_id AS valor FROM DWA_DIM_TRANSPORTISTA
+UNION ALL SELECT 'DWA_DIM_TRANSPORTISTA' AS tabla, 'nombre' AS campo, nombre AS valor FROM DWA_DIM_TRANSPORTISTA
+UNION ALL SELECT 'DWA_DIM_TRANSPORTISTA' AS tabla, 'telefono' AS campo, telefono AS valor FROM DWA_DIM_TRANSPORTISTA
+UNION ALL SELECT 'DWA_DIM_TRANSPORTISTA' AS tabla, 'activo' AS campo, activo AS valor FROM DWA_DIM_TRANSPORTISTA
+UNION ALL SELECT 'DWA_DIM_TRANSPORTISTA' AS tabla, 'ingesta_alta' AS campo, ingesta_alta AS valor FROM DWA_DIM_TRANSPORTISTA
+UNION ALL SELECT 'DWA_DIM_TRANSPORTISTA' AS tabla, 'ingesta_modif' AS campo, ingesta_modif AS valor FROM DWA_DIM_TRANSPORTISTA
+UNION ALL SELECT 'DWA_DIM_EMPLEADO' AS tabla, 'empleado_sk' AS campo, empleado_sk AS valor FROM DWA_DIM_EMPLEADO
+UNION ALL SELECT 'DWA_DIM_EMPLEADO' AS tabla, 'empleado_id' AS campo, empleado_id AS valor FROM DWA_DIM_EMPLEADO
+UNION ALL SELECT 'DWA_DIM_EMPLEADO' AS tabla, 'apellido' AS campo, apellido AS valor FROM DWA_DIM_EMPLEADO
+UNION ALL SELECT 'DWA_DIM_EMPLEADO' AS tabla, 'nombre' AS campo, nombre AS valor FROM DWA_DIM_EMPLEADO
+UNION ALL SELECT 'DWA_DIM_EMPLEADO' AS tabla, 'cargo' AS campo, cargo AS valor FROM DWA_DIM_EMPLEADO
+UNION ALL SELECT 'DWA_DIM_EMPLEADO' AS tabla, 'fecha_nacimiento' AS campo, fecha_nacimiento AS valor FROM DWA_DIM_EMPLEADO
+UNION ALL SELECT 'DWA_DIM_EMPLEADO' AS tabla, 'fecha_ingreso' AS campo, fecha_ingreso AS valor FROM DWA_DIM_EMPLEADO
+UNION ALL SELECT 'DWA_DIM_EMPLEADO' AS tabla, 'ciudad' AS campo, ciudad AS valor FROM DWA_DIM_EMPLEADO
+UNION ALL SELECT 'DWA_DIM_EMPLEADO' AS tabla, 'pais' AS campo, pais AS valor FROM DWA_DIM_EMPLEADO
+UNION ALL SELECT 'DWA_DIM_EMPLEADO' AS tabla, 'jefe_id' AS campo, jefe_id AS valor FROM DWA_DIM_EMPLEADO
+UNION ALL SELECT 'DWA_DIM_EMPLEADO' AS tabla, 'jefe_nombre' AS campo, jefe_nombre AS valor FROM DWA_DIM_EMPLEADO
+UNION ALL SELECT 'DWA_DIM_EMPLEADO' AS tabla, 'antiguedad_anios' AS campo, antiguedad_anios AS valor FROM DWA_DIM_EMPLEADO
+UNION ALL SELECT 'DWA_DIM_EMPLEADO' AS tabla, 'activo' AS campo, activo AS valor FROM DWA_DIM_EMPLEADO
+UNION ALL SELECT 'DWA_DIM_EMPLEADO' AS tabla, 'ingesta_alta' AS campo, ingesta_alta AS valor FROM DWA_DIM_EMPLEADO
+UNION ALL SELECT 'DWA_DIM_EMPLEADO' AS tabla, 'ingesta_modif' AS campo, ingesta_modif AS valor FROM DWA_DIM_EMPLEADO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'producto_sk' AS campo, producto_sk AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'producto_id' AS campo, producto_id AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'nombre' AS campo, nombre AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'categoria_id' AS campo, categoria_id AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'categoria' AS campo, categoria AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'proveedor_id' AS campo, proveedor_id AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'proveedor' AS campo, proveedor AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'pais_proveedor' AS campo, pais_proveedor AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'cantidad_por_unidad' AS campo, cantidad_por_unidad AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'precio_lista' AS campo, precio_lista AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'discontinuado' AS campo, discontinuado AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'ventas_netas' AS campo, ventas_netas AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'ranking_ventas' AS campo, ranking_ventas AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'participacion_acum' AS campo, participacion_acum AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'clase_abc' AS campo, clase_abc AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'activo' AS campo, activo AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'ingesta_alta' AS campo, ingesta_alta AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_PRODUCTO' AS tabla, 'ingesta_modif' AS campo, ingesta_modif AS valor FROM DWA_DIM_PRODUCTO
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'cliente_sk' AS campo, cliente_sk AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'cliente_id' AS campo, cliente_id AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'empresa' AS campo, empresa AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'contacto' AS campo, contacto AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'cargo_contacto' AS campo, cargo_contacto AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'direccion' AS campo, direccion AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'ciudad' AS campo, ciudad AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'region' AS campo, region AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'codigo_postal' AS campo, codigo_postal AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'pais' AS campo, pais AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'pais_sk' AS campo, pais_sk AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'telefono' AS campo, telefono AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'cantidad_pedidos' AS campo, cantidad_pedidos AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'ventas_totales' AS campo, ventas_totales AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'primera_compra' AS campo, primera_compra AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'ultima_compra' AS campo, ultima_compra AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'recencia_dias' AS campo, recencia_dias AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'rfm_r' AS campo, rfm_r AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'rfm_f' AS campo, rfm_f AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'rfm_m' AS campo, rfm_m AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'segmento_rfm' AS campo, segmento_rfm AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'activo' AS campo, activo AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'ingesta_alta' AS campo, ingesta_alta AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_CLIENTE' AS tabla, 'ingesta_modif' AS campo, ingesta_modif AS valor FROM DWA_DIM_CLIENTE
+UNION ALL SELECT 'DWA_DIM_DESTINO' AS tabla, 'destino_sk' AS campo, destino_sk AS valor FROM DWA_DIM_DESTINO
+UNION ALL SELECT 'DWA_DIM_DESTINO' AS tabla, 'nombre_envio' AS campo, nombre_envio AS valor FROM DWA_DIM_DESTINO
+UNION ALL SELECT 'DWA_DIM_DESTINO' AS tabla, 'direccion_envio' AS campo, direccion_envio AS valor FROM DWA_DIM_DESTINO
+UNION ALL SELECT 'DWA_DIM_DESTINO' AS tabla, 'ciudad_envio' AS campo, ciudad_envio AS valor FROM DWA_DIM_DESTINO
+UNION ALL SELECT 'DWA_DIM_DESTINO' AS tabla, 'region_envio' AS campo, region_envio AS valor FROM DWA_DIM_DESTINO
+UNION ALL SELECT 'DWA_DIM_DESTINO' AS tabla, 'codigo_postal_envio' AS campo, codigo_postal_envio AS valor FROM DWA_DIM_DESTINO
+UNION ALL SELECT 'DWA_DIM_DESTINO' AS tabla, 'pais_envio' AS campo, pais_envio AS valor FROM DWA_DIM_DESTINO
+UNION ALL SELECT 'DWA_DIM_DESTINO' AS tabla, 'pais_sk' AS campo, pais_sk AS valor FROM DWA_DIM_DESTINO
+UNION ALL SELECT 'DWA_DIM_DESTINO' AS tabla, 'ingesta_alta' AS campo, ingesta_alta AS valor FROM DWA_DIM_DESTINO
+UNION ALL SELECT 'DWA_DIM_DESTINO' AS tabla, 'ingesta_modif' AS campo, ingesta_modif AS valor FROM DWA_DIM_DESTINO
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'pedido_id' AS campo, pedido_id AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'cliente_sk' AS campo, cliente_sk AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'empleado_sk' AS campo, empleado_sk AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'transportista_sk' AS campo, transportista_sk AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'destino_sk' AS campo, destino_sk AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'pais_envio_sk' AS campo, pais_envio_sk AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'fecha_pedido_sk' AS campo, fecha_pedido_sk AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'fecha_requerida_sk' AS campo, fecha_requerida_sk AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'fecha_envio_sk' AS campo, fecha_envio_sk AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'flete' AS campo, flete AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'cantidad_lineas' AS campo, cantidad_lineas AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'unidades' AS campo, unidades AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'importe_bruto' AS campo, importe_bruto AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'importe_total' AS campo, importe_total AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'dias_entrega' AS campo, dias_entrega AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'entrega_tardia' AS campo, entrega_tardia AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'activo' AS campo, activo AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'ingesta_alta' AS campo, ingesta_alta AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_PEDIDOS' AS tabla, 'ingesta_modif' AS campo, ingesta_modif AS valor FROM DWA_FACT_PEDIDOS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'pedido_id' AS campo, pedido_id AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'producto_sk' AS campo, producto_sk AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'cliente_sk' AS campo, cliente_sk AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'empleado_sk' AS campo, empleado_sk AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'transportista_sk' AS campo, transportista_sk AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'destino_sk' AS campo, destino_sk AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'pais_envio_sk' AS campo, pais_envio_sk AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'fecha_pedido_sk' AS campo, fecha_pedido_sk AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'fecha_envio_sk' AS campo, fecha_envio_sk AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'precio_unitario' AS campo, precio_unitario AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'cantidad' AS campo, cantidad AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'descuento' AS campo, descuento AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'importe_bruto' AS campo, importe_bruto AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'importe_neto' AS campo, importe_neto AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'flete_asignado' AS campo, flete_asignado AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'dias_entrega' AS campo, dias_entrega AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'entrega_tardia' AS campo, entrega_tardia AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'ingesta_alta' AS campo, ingesta_alta AS valor FROM DWA_FACT_VENTAS
+UNION ALL SELECT 'DWA_FACT_VENTAS' AS tabla, 'ingesta_modif' AS campo, ingesta_modif AS valor FROM DWA_FACT_VENTAS;
+
+-- Datos que faltan en el DWA y ninguna fuente trae (los lee 42_incidencias.sql). Vacías hasta
+-- la Ingesta2: 33 y 34 las redefinen cuando agregan los datos de world-data y el score.
+CREATE VIEW V_PAIS_FALTANTE AS SELECT CAST(NULL AS VARCHAR) AS pais, CAST(NULL AS VARCHAR) AS campo WHERE 0;
+CREATE VIEW V_SCORE_FALTANTE AS SELECT CAST(NULL AS VARCHAR) AS cliente_id WHERE 0;
 
 -- Desde ahora las validaciones de una ingesta también buscan las referencias en el DWA.
-CREATE OR REPLACE VIEW V_CLAVES_DWA AS
+DROP VIEW IF EXISTS V_CLAVES_DWA;
+CREATE VIEW V_CLAVES_DWA AS
           SELECT 'customers' AS tabla, 'customerID' AS campo, cliente_id AS valor FROM DWA_DIM_CLIENTE
 UNION ALL SELECT 'employees', 'employeeID', CAST(empleado_id AS VARCHAR) FROM DWA_DIM_EMPLEADO
 UNION ALL SELECT 'shippers', 'shipperid', CAST(transportista_id AS VARCHAR) FROM DWA_DIM_TRANSPORTISTA
@@ -218,7 +406,8 @@ UNION ALL SELECT 'products', 'productID', CAST(producto_id AS VARCHAR) FROM DWA_
 UNION ALL SELECT DISTINCT 'suppliers', 'supplierID', CAST(proveedor_id AS VARCHAR) FROM DWA_DIM_PRODUCTO
 UNION ALL SELECT DISTINCT 'categories', 'categoryID', CAST(categoria_id AS VARCHAR) FROM DWA_DIM_PRODUCTO;
 
-CREATE OR REPLACE VIEW V_CLIENTES_REF AS
+DROP VIEW IF EXISTS V_CLIENTES_REF;
+CREATE VIEW V_CLIENTES_REF AS
 SELECT customerID AS cliente_id, companyName AS empresa, address AS direccion, city AS ciudad FROM TXT_CUSTOMERS
 UNION
 SELECT cliente_id, empresa, direccion, ciudad FROM DWA_DIM_CLIENTE;
@@ -233,6 +422,10 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('DWA_DIM_CLIENTE','*','DWA','Dimensión cliente'),
 ('DWM_HISTORIA','*','Memoria','Historia de cada campo modificado en el DWA: valor anterior, nuevo e ingesta'),
 ('DWM_VERSIONES','*','Memoria','Versiones de cada fila de dimensión con su vigencia (ingesta y momento desde/hasta)'),
+('V_FILAS_DIM','*','Memoria','Cada fila de dimensión y cada pedido como (entidad, clave, fila JSON), base del versionado de DWM_VERSIONES'),
+('V_DWA_LARGO','*','DWA','Todas las columnas del DWA en formato largo (tabla, campo, valor), base del perfilado del DWA'),
+('V_PAIS_FALTANTE','*','DQM','Datos de world-data vacíos en los países del DWA (desde la Ingesta2)'),
+('V_SCORE_FALTANTE','*','DQM','Clientes del DWA sin score (desde la Ingesta2)'),
 -- campos comunes a varias tablas (tabla '*')
 ('*','ingesta_alta','DWA','Ingesta en la que entró la fila'),
 ('*','ingesta_modif','DWA','Última ingesta que modificó la fila'),
@@ -252,12 +445,12 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 -- DWA_DIM_PAIS
 ('DWA_DIM_PAIS','pais','DWA','Nombre estándar del país (MET_PAISES)'),
 -- DWA_DIM_TRANSPORTISTA
-('DWA_DIM_TRANSPORTISTA','transportista_sk','DWA','Clave subrogada (UUID v7)'),
+('DWA_DIM_TRANSPORTISTA','transportista_sk','DWA','Clave subrogada'),
 ('DWA_DIM_TRANSPORTISTA','transportista_id','DWA','Clave de negocio (shipperid)'),
 ('DWA_DIM_TRANSPORTISTA','nombre','DWA','Razón social'),
 ('DWA_DIM_TRANSPORTISTA','telefono','DWA','Teléfono'),
 -- DWA_DIM_EMPLEADO
-('DWA_DIM_EMPLEADO','empleado_sk','DWA','Clave subrogada (UUID v7)'),
+('DWA_DIM_EMPLEADO','empleado_sk','DWA','Clave subrogada'),
 ('DWA_DIM_EMPLEADO','empleado_id','DWA','Clave de negocio (employeeID)'),
 ('DWA_DIM_EMPLEADO','apellido','DWA','Apellido'),
 ('DWA_DIM_EMPLEADO','nombre','DWA','Nombre'),
@@ -270,7 +463,7 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('DWA_DIM_EMPLEADO','jefe_nombre','Enriquecimiento','Nombre y apellido del jefe'),
 ('DWA_DIM_EMPLEADO','antiguedad_anios','Enriquecimiento','Años de antigüedad al 31/12/1998'),
 -- DWA_DIM_PRODUCTO
-('DWA_DIM_PRODUCTO','producto_sk','DWA','Clave subrogada (UUID v7)'),
+('DWA_DIM_PRODUCTO','producto_sk','DWA','Clave subrogada'),
 ('DWA_DIM_PRODUCTO','producto_id','DWA','Clave de negocio (productID)'),
 ('DWA_DIM_PRODUCTO','nombre','DWA','Nombre del producto'),
 ('DWA_DIM_PRODUCTO','categoria_id','DWA','Clave de la categoría'),
@@ -282,7 +475,7 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('DWA_DIM_PRODUCTO','precio_lista','DWA','Precio de lista vigente (su historia está en DWM_HISTORIA)'),
 ('DWA_DIM_PRODUCTO','discontinuado','DWA','Producto discontinuado'),
 -- DWA_DIM_CLIENTE
-('DWA_DIM_CLIENTE','cliente_sk','DWA','Clave subrogada (UUID v7)'),
+('DWA_DIM_CLIENTE','cliente_sk','DWA','Clave subrogada'),
 ('DWA_DIM_CLIENTE','cliente_id','DWA','Clave de negocio (customerID)'),
 ('DWA_DIM_CLIENTE','empresa','DWA','Razón social'),
 ('DWA_DIM_CLIENTE','contacto','DWA','Nombre del contacto'),
@@ -301,7 +494,7 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('DWA_FACT_PEDIDOS','*','DWA','Hecho de pedidos, una fila por pedido: flete y totales; pedido_id es dimensión degenerada'),
 ('DWA_FACT_VENTAS','*','DWA','Hecho de ventas, una fila por línea de pedido'),
 -- DWA_DIM_DESTINO
-('DWA_DIM_DESTINO','destino_sk','DWA','Clave subrogada (UUID v7)'),
+('DWA_DIM_DESTINO','destino_sk','DWA','Clave subrogada'),
 ('DWA_DIM_DESTINO','nombre_envio','DWA','Destinatario'),
 ('DWA_DIM_DESTINO','direccion_envio','DWA','Dirección de envío'),
 ('DWA_DIM_DESTINO','ciudad_envio','DWA','Ciudad de envío'),
@@ -363,7 +556,7 @@ INSERT INTO MET_DESCRIPCIONES VALUES
 ('DWM_HISTORIA','ingesta','Memoria','Ingesta que produjo el cambio'),
 ('DWM_HISTORIA','fecha_cambio','Memoria','Momento del cambio'),
 -- DWM_VERSIONES
-('DWM_VERSIONES','version_id','Memoria','Identificador (UUID v7)'),
+('DWM_VERSIONES','version_id','Memoria','Identificador'),
 ('DWM_VERSIONES','entidad','Memoria','Dimensión del DWA'),
 ('DWM_VERSIONES','clave','Memoria','Clave de negocio de la fila'),
 ('DWM_VERSIONES','version','Memoria','Número de versión de la fila, desde 1'),
@@ -445,9 +638,9 @@ INSERT INTO MET_LINAJE VALUES
 ('DWA_DIM_DESTINO','pais_envio','TMP_ORDERS','shipCountry','pais_std (MET_PAISES)','22_cargar_dwa.sql'),
 ('DWA_DIM_DESTINO','pais_sk','DWA_DIM_PAIS','pais_sk','por pais_envio','22_cargar_dwa.sql'),
 ('DWA_DIM_CLIENTE','recencia_dias','DWA_DIM_CLIENTE','ultima_compra','max(fecha de pedido activo del DWA) − ultima_compra','23_enriquecer.sql'),
-('DWA_DIM_CLIENTE','rfm_r','DWA_DIM_CLIENTE','recencia_dias','ntile(5), menor recencia = 5','23_enriquecer.sql'),
-('DWA_DIM_CLIENTE','rfm_f','DWA_DIM_CLIENTE','cantidad_pedidos','ntile(5)','23_enriquecer.sql'),
-('DWA_DIM_CLIENTE','rfm_m','DWA_DIM_CLIENTE','ventas_totales','ntile(5)','23_enriquecer.sql'),
+('DWA_DIM_CLIENTE','rfm_r','DWA_DIM_CLIENTE','recencia_dias','quintil por puesto (rank), menor recencia = 5','23_enriquecer.sql'),
+('DWA_DIM_CLIENTE','rfm_f','DWA_DIM_CLIENTE','cantidad_pedidos','quintil por puesto (rank)','23_enriquecer.sql'),
+('DWA_DIM_CLIENTE','rfm_m','DWA_DIM_CLIENTE','ventas_totales','quintil por puesto (rank)','23_enriquecer.sql'),
 ('DWA_DIM_CLIENTE','segmento_rfm','DWA_DIM_CLIENTE','rfm_r','reglas sobre rfm_r, rfm_f y rfm_m','23_enriquecer.sql'),
 ('DWA_DIM_PRODUCTO','ventas_netas','DWA_FACT_VENTAS','importe_neto','sum por producto, pedidos activos','23_enriquecer.sql'),
 ('DWA_DIM_PRODUCTO','ranking_ventas','DWA_DIM_PRODUCTO','ventas_netas','rank() de mayor a menor','23_enriquecer.sql'),

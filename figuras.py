@@ -2,7 +2,7 @@
 
     python run.py && python figuras.py
 
-Los DER de las capas de control se dibujan leyendo las columnas y claves de dwa.duckdb,
+Los DER de las capas de control se dibujan leyendo las columnas y claves de dwa.sqlite,
 así siguen a la base si cambia un script.
 """
 import matplotlib
@@ -102,7 +102,7 @@ def estrella():
             linea(ax, x + 2.0, y if arriba else y + 1.5, px, hy + hh if arriba else hy)
     linea(ax, 2.2, 1.1, 2.2, 0.6)        # cliente -> país
     ax.text(4.6, -0.15, "cliente → país y destino → país: copo de nieve · pais_envio_sk en los dos hechos\n"
-            "* campo de la capa de Enriquecimiento · claves _sk: UUID v7",
+            "* campo de la capa de Enriquecimiento · claves _sk: enteras autonuméricas",
             ha="left", va="center", fontsize=11.5, color=GRIS, linespacing=1.5)
     ax.set_ylim(-1.0, 11.0)
     fig.tight_layout()
@@ -111,13 +111,12 @@ def estrella():
 
 # ---------------------------------------------------------------- DER de las capas de control
 def columnas(con, tabla):
-    pk = con.execute("""select unnest(constraint_column_names) from duckdb_constraints()
-                        where table_name = ? and constraint_type = 'PRIMARY KEY'""", [tabla]).fetchall()
-    pk = {r[0] for r in pk}
-    filas = con.execute("""select column_name, data_type from duckdb_columns()
-                           where table_name = ? order by column_index""", [tabla]).fetchall()
+    info = con.execute("select name, type, pk from pragma_table_info(?) order by cid", [tabla]).fetchall()
+    pk = {c for c, _, k in info if k}
+    filas = [(c, t.split("(")[0].upper()) for c, t, _ in info]
     corto = {"VARCHAR": "texto", "INTEGER": "entero", "BIGINT": "entero", "DOUBLE": "real", "BOOLEAN": "lógico",
-             "TIMESTAMP": "momento", "UUID": "uuid", "JSON": "json", "DATE": "fecha"}
+             "TIMESTAMP": "momento", "DATE": "fecha", "TEXT": "texto",
+             "REAL": "real", "DECIMAL": "decimal"}
     def marca(c):
         if c in pk:
             return "PK "
@@ -173,8 +172,8 @@ def relacion(ax, ra, rb, texto):
 
 def der(archivo, grilla, relaciones, nota, color):
     """grilla: filas de tablas (None = hueco), de arriba abajo, en tres columnas."""
-    import duckdb
-    con = duckdb.connect("dwa.duckdb", read_only=True)
+    import sqlite3
+    con = sqlite3.connect("file:dwa.sqlite?mode=ro", uri=True)
     cols = {t: columnas(con, t) for fila in grilla for t in fila if t}
     con.close()
     altos = [max(CAB + FILA * len(cols[t]) + 0.15 for t in fila if t) for fila in grilla]
@@ -243,7 +242,7 @@ def der_met():
         ("MET_PAISES_CP5", "MET_PAISES", "pais =\npais_estandar"),
     ], "MET_LINAJE → MET_ATRIBUTOS por (tabla, campo) y por (origen_tabla, origen_campo).\n"
        "MET_FORMATO → MET_ATRIBUTOS por (TXT_ o TMP_ + tabla, campo). MET_ENTIDADES y\n"
-       "MET_ATRIBUTOS los completa 90_metadata.sql desde el catálogo de DuckDB.", GRIS)
+       "MET_ATRIBUTOS los completa 90_metadata.sql desde el catálogo de SQLite.", GRIS)
 
 
 def der_dwm():
