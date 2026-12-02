@@ -147,7 +147,7 @@ with der:
 # ---------------------------------------------------------------- contexto de país y score (Ingesta2)
 izq, der = st.columns(2)
 with izq:
-    e.seccion("Penetración por país", "Ventas por millón de habitantes contra PBI per cápita (world-data, Ingesta2).")
+    e.seccion("Ventas per cápita por país", "Cada punto es un país: ventas por millón de habitantes según su PBI per cápita (world-data, Ingesta2).")
     ctx = (f.groupby(["pais", "pbi_per_capita", "poblacion"], as_index=False)["importe_neto"].sum()
            .assign(por_millon=lambda d: d["importe_neto"] / d["poblacion"] * 1e6))
     pts = alt.Chart(ctx).encode(
