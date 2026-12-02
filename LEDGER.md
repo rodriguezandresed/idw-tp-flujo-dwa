@@ -52,6 +52,7 @@ Informe, desde `informe/`: `python figuras.py`, knitear `informe-idw.Rmd`, `pyth
 | Resto de §4 | **Aprobadas** D1 a D8 y D13 a D16 tal como están en §4 (19/11/2026) |
 | Claves subrogadas (D5, cambio) | **UUID v7** (`uuidv7()`) en dimensiones y `DWM_HISTORIA` (19/11/2026, pedido de Andrés). Excepciones: `DWA_DIM_TIEMPO` usa clave inteligente `AAAAMMDD` (0 = desconocida), y los ids de `DQM_LOG` y `DQM_PROCESOS` siguen siendo secuencias porque el orden de ejecución importa (T2.9). **02/12/2026, pedido de Andrés:** UUID v7 en todas las tablas que genera el flujo, para poder unir bases sin choques de claves: hechos (`pedido_sk`, `venta_sk`; `pedido_id` queda como dimensión degenerada única), todo el DQM y `MET_LINAJE`. `DQM_LOG` y `DQM_PROCESOS` también: un trigger pone un contador de la tabla después de la hora (RFC 9562, método 1), así el orden por id sigue siendo el de ejecución (T2.13). Siguen sin UUID: `DWA_DIM_TIEMPO` (AAAAMMDD, igual en cualquier base), `TXT_`/`TMP_` (claves del origen), `MET_` de catálogo (claves naturales) y `DQM_CONTEXTO` (una fila) |
 | Propósito del control (02/12/2026, cambio) | Pedido de Andrés: `momento` (antes / despues / aviso) no se entendía y mezclaba cuándo corrió el control con si bloquea. Pasa a `proposito`: **diagnostico** (datos como llegan, no decide), **filtro** (después de corregir, decide qué fila o tabla pasa) e **informativo** (nunca bloquea). Reclasificados como informativos: pedidos sin líneas, clientes sin score, países sin world-data y la integridad referencial entre `TMP_` de 1_7 (la que decide es la de 2_2). Las bajas rechazadas pasan a filtro |
+| Anexo de scripts (02/12/2026, cambio) | Pedido de Andrés: el informe lista los scripts, no los transcribe. El anexo Scripts trae dos tablas, los SQL en orden de ejecución con etapa y descripción (de `MET_SCRIPTS`) y los programas Python con la primera línea de su docstring; el código completo va en el ZIP de entrega. `revisar_entrega.py` ahora verifica que cada script esté en el ZIP e igual al del repo, en lugar de buscarlo en el PDF. |
 | Cabecera del pedido | Se agregó `DWA_DIM_PEDIDO` (no estaba en D4): sin ella los pedidos sin líneas de la Ingesta1 no tenían dónde vivir y D9 no se podía cumplir. Guarda también el flete, que es por pedido |
 | Área temporal | `TXT_` y `TMP_` guardan solo la ingesta en curso; se vacían al empezar la Ingesta2. Lo procesado queda en DWA y DQM |
 | Scripts compartidos | Los de validación, corrección, TMP, integración, carga y enriquecimiento son los mismos para las dos ingestas (paso 9b); leen la ingesta en curso de `DQM_CONTEXTO`. `1_7_ri_tmp.sql` corre solo en la Ingesta1 (en una ingesta incremental las referencias apuntan al DWA: lo cubre `21`) |
@@ -258,7 +259,7 @@ adquisición, T2 ingeniería, T3 actualización, T4 publicación.
 | 12 | Tablero de incidencias por área (`4_3_incidencias.sql`, `tablero/incidencias.py`) | `[x]` 30/11/2026 |
 | 13 | Presentación de 10 minutos | `[ ]` |
 
-Última corrida (02/12/2026): `run.py` sin errores, `tests.py` **50/50**, `revisar_entrega.py` 0 hallazgos, informe de 129 páginas, ZIP de 70 archivos.
+Última corrida (02/12/2026): `run.py` sin errores, `tests.py` **50/50**, `revisar_entrega.py` 0 hallazgos, informe de 25 páginas (anexo Scripts como lista), ZIP de 70 archivos.
 
 ## 7. Pendiente de verificar
 

@@ -3,7 +3,7 @@
 Umbrales de este TP:
   - La consigna no fija límite de hojas: no se mide.
   - No hay sección de referencias ni citas: la pasada 6 no aplica.
-  - Código que debe estar en el PDF: ../codigo/sql/*.sql, run.py, tests.py, tablero/*.py y figuras.py (anexo Scripts).
+  - Código que debe estar en el ZIP de entrega: ../codigo/sql/*.sql, run.py, tests.py, tablero/*.py y figuras.py.
 Excepciones declaradas: ninguna.
 """
 import glob
@@ -38,25 +38,25 @@ texto = "\n".join(p.get_text() for p in doc)
 fallas = 0
 
 
-def norm(s):
-    # Quita espacios y las marcas de corte de línea que agrega fvextra en el anexo (⌋, ↪).
-    return re.sub(r"[\s⌋↪]+", "", s)
-
-
 print(f"Páginas: {len(doc)}")
 
-# ---- Pasada 8: código dentro del PDF y que compile
-pdf_norm = norm(texto)
+# ---- Pasada 8: código dentro del ZIP de entrega, igual al del repo, y que compile
+import zipfile
+ZIP = "../entrega-idw.zip"
 CODIGO = (sorted(glob.glob(COD + "sql/*.sql")) + [COD + "run.py", COD + "tests.py", COD + "verificacion.py"]
           + sorted(glob.glob(COD + "tablero/*.py")) + ["figuras.py"])
-for f in CODIGO:
-    lineas = [l for l in open(f, encoding="utf-8").read().splitlines() if l.strip()]
-    faltan = [l for l in lineas if norm(l) not in pdf_norm]
-    pct = 100 * (len(lineas) - len(faltan)) / len(lineas)
-    estado = "OK " if not faltan else "FALTA"
-    if faltan:
-        fallas += 1
-    print(f"[{estado}] {f}: {pct:.1f} % de {len(lineas)} líneas en el PDF" + (f"  ej.: {faltan[0][:60]!r}" if faltan else ""))
+with zipfile.ZipFile(ZIP) as z:
+    nombres = set(z.namelist())
+    for f in CODIGO:
+        dentro = os.path.relpath(os.path.abspath(f), os.path.dirname(AQUI)).replace(os.sep, "/")
+        if dentro not in nombres:
+            fallas += 1
+            print(f"[FALTA] {dentro} no está en {ZIP}")
+        elif z.read(dentro) != open(f, "rb").read():
+            fallas += 1
+            print(f"[VIEJO] {dentro} en el ZIP difiere del repo: correr python empaquetar.py")
+        else:
+            print(f"[OK ] {dentro} en el ZIP")
 for f in [x for x in CODIGO if x.endswith(".py")]:
     try:
         py_compile.compile(f, doraise=True)

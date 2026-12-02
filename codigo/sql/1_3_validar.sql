@@ -1,5 +1,5 @@
 -- Etapa: 1 · Adquisición (pasos 3d y 3e)
--- Descripción: Valida cada campo de las TXT_ (formato, nulos, dominio, texto, completitud recuperable, clave primaria, referencias) y persiste el resultado "antes" de corregir en DQM_CONTROLES y DQM_ERRORES.
+-- Descripción: Valida cada campo de las TXT_ (formato, nulos, dominio, texto, completitud recuperable, clave primaria, referencias) y persiste el diagnóstico de los datos tal como llegan, antes de corregir, en DQM_CONTROLES y DQM_ERRORES.
 
 -- Foto de V_TXT_TIPADO en TXT_VALORES: SQLite recalcula una vista cada vez que se la lee, y
 -- los controles la leen muchas veces. 1_5_revalidar_decidir.sql la vuelve a tomar después de corregir.

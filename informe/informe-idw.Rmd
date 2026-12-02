@@ -376,16 +376,24 @@ knitr::kable(est, booktabs = TRUE, caption = "Tablas de la base por capa", lines
 
 ## Scripts
 
-```{r scripts, results="asis"}
-cod <- "../codigo/"
-archivos <- c(sort(list.files(paste0(cod, "sql"), pattern = "\\.sql$", full.names = TRUE)),
-              paste0(cod, c("run.py", "tests.py", "verificacion.py")),
-              sort(list.files(paste0(cod, "tablero"), pattern = "\\.py$", full.names = TRUE)), "figuras.py")
-for (f in archivos) {
-  cat("\n\n### `", sub("^\\.\\./codigo/(sql/)?", "", f), "`\n\n", sep = "")
-  lang <- if (grepl("\\.py$", f)) "python" else "sql"
-  cat("```", lang, "\n", paste(readLines(f, encoding = "UTF-8"), collapse = "\n"), "\n```\n", sep = "")
+El código completo va en el ZIP de entrega, en `codigo/` (y `figuras.py`, en `informe/`). Los SQL, en el orden en que los ejecuta `run.py` (la descripción es la de la cabecera de cada script, que `run.py` copia a `MET_SCRIPTS`):
+
+```{r scripts}
+s <- q("select script as Script, etapa as Etapa, descripcion as `Descripción` from MET_SCRIPTS where script like '%.sql' order by rowid")
+tabla(s, "Scripts SQL", c("5.2cm", "2.8cm", "8cm"), align = "lll")
+```
+
+```{r python}
+doc1 <- function(f) {
+  l <- readLines(f, encoding = "UTF-8", warn = FALSE)
+  x <- trimws(gsub('"""', "", l[grep('"""', l)[1]]))
+  sub("\\. .*", ".", x)
 }
+py <- c("../codigo/run.py", "../codigo/tests.py", "../codigo/verificacion.py",
+        sort(list.files("../codigo/tablero", pattern = "\\.py$", full.names = TRUE)), "figuras.py")
+dp <- data.frame(Archivo = sub("^\\.\\./codigo/", "", py), `Descripción` = vapply(py, doc1, ""),
+                 check.names = FALSE, row.names = NULL)
+tabla(dp, "Programas en Python", c("4cm", "12cm"), align = "ll")
 ```
 
 ```{r cierre, include=FALSE}
