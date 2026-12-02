@@ -23,7 +23,7 @@ Leyenda: `[ ]` pendiente · `[x]` hecho · `[?]` decisión abierta (a revisar ju
 | `tablero/` | Tableros Streamlit: `app.py` (navegación), `ventas.py` (DP01, paso 13a), `calidad.py` (DQM, paso 13b) |
 | `requirements.txt` | `streamlit` con versión fija (SQLite viene con Python) |
 | `dwa.sqlite` | Generada por `run.py` (no se versiona); se abre con SQLiteStudio |
-| `origen_csv.py` | Baja los CSV originales a `origen.sqlite` para comparar contra el flujo en SQLiteStudio; no es parte de la entrega |
+| `verificacion.py` / `verificacion.sql` | Arman `verificacion.sqlite` (copia de `dwa.sqlite` con los CSV originales como `CSV_*`/`CSV2_*`) y las consultas que comprueban cada cláusula de la consigna en SQLiteStudio; no son parte de la entrega |
 | `LEDGER.md` | Este archivo |
 
 Cómo correr (desde `tp/`):

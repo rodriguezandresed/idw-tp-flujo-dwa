@@ -1,10 +1,10 @@
-"""Baja los CSV originales, tal como vienen y todo en texto, a origen.sqlite.
+"""Arma verificacion.sqlite para revisar el TP en SQLiteStudio.
 
-    python origen_csv.py
+    python run.py && python verificacion.py
 
-Sirve para comparar en SQLiteStudio el resultado del flujo contra el origen sin pasar por el
-flujo: con dwa.sqlite abierta se ejecuta una vez ATTACH DATABASE '<ruta>/origen.sqlite' AS origen;
-y las tablas CSV_* (Ingesta1) y CSV2_* (Ingesta2) quedan disponibles en las consultas.
+Copia dwa.sqlite tal cual y le agrega los CSV originales, tal como vienen y todo en texto:
+CSV_* los de Ingesta1 y CSV2_* los de Ingesta2. Así las consultas de verificacion.sql comparan
+el resultado del flujo contra el origen sin pasar por el flujo. dwa.sqlite no se toca.
 No forma parte del flujo ni de la entrega.
 """
 import csv
@@ -13,7 +13,7 @@ import sqlite3
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 os.chdir(AQUI)
-SALIDA = "origen.sqlite"
+SALIDA = "verificacion.sqlite"
 I1 = "Datos-20261119/ingesta1/ingesta1/"
 I2 = "Datos-20261119/ingesta2/ingesta2/"
 CSVS = {  # tabla: (archivo, separador)
@@ -36,9 +36,13 @@ CSVS = {  # tabla: (archivo, separador)
     "CSV2_WORLD_DATA": (I2 + "world-data-2023.csv", ","),
 }
 
+if not os.path.exists("dwa.sqlite"):
+    raise SystemExit("No existe dwa.sqlite: correr primero python run.py.")
 if os.path.exists(SALIDA):
     os.remove(SALIDA)
 con = sqlite3.connect(SALIDA)
+with sqlite3.connect("file:dwa.sqlite?mode=ro", uri=True) as base:
+    base.backup(con)
 for tabla, (archivo, sep) in CSVS.items():
     with open(archivo, encoding="utf-8-sig", newline="") as f:
         lector = csv.reader(f, delimiter=sep)
@@ -51,3 +55,4 @@ for tabla, (archivo, sep) in CSVS.items():
     print(f"{tabla:24} {len(filas):6} filas  <- {archivo}")
 con.commit()
 con.close()
+print(f"Listo: {SALIDA}. Abrirla en SQLiteStudio y correr las consultas de verificacion.sql.")
