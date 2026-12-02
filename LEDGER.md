@@ -13,20 +13,20 @@ Leyenda: `[ ]` pendiente · `[x]` hecho · `[?]` decisión abierta (a revisar ju
 | Archivo | Qué es |
 |---|---|
 | `IDW 2026 - TP Flujo DWA-2d.pdf` | Consigna (no se modifica) |
-| `Datos-20261119/ingesta1/ingesta1/*.csv` | Ingesta1: 11 tablas Northwind |
-| `Datos-20261119/ingesta2/ingesta2/*.csv` | Ingesta2: 4 novedades + `customers_score` + `world-data-2023` |
-| `Datos-20261119/northwind-er-diagram.png` | DER de origen |
-| `informe-idw.Rmd` / `.pdf` | Informe (esqueleto por etapas) |
-| `run.py` | Orquestador: corre `sql/` en orden sobre `dwa.sqlite` (desde cero), baja los CSV de `MET_ARCHIVOS` a `TXT_`, registra `DQM_LOG` y `MET_SCRIPTS` |
-| `sql/*.sql` | Un script por tarea; cabecera `-- Etapa:` y `-- Descripción:` |
-| `tests.py` | Tests de aceptación de §5 |
-| `tablero/` | Tableros Streamlit: `app.py` (navegación), `ventas.py` (DP01, paso 13a), `calidad.py` (DQM, paso 13b) |
-| `requirements.txt` | `streamlit` con versión fija (SQLite viene con Python) |
-| `dwa.sqlite` | Generada por `run.py` (no se versiona); se abre con SQLiteStudio |
-| `verificacion.py` / `verificacion.sql` | Arman `verificacion.sqlite` (copia de `dwa.sqlite` con los CSV originales como `CSV_*`/`CSV2_*`) y las consultas que comprueban cada cláusula de la consigna en SQLiteStudio; no son parte de la entrega |
+| `tableros.bat` / `tableros.sh` | Lanzador: instala dependencias, crea la base si falta y abre los tableros (`rehacer` la vuelve a crear) |
+| `empaquetar.py` | Arma `entrega-idw.zip` con la misma estructura de carpetas |
+| `codigo/Datos-20261119/` | CSV de Ingesta1 e Ingesta2 y el DER de origen |
+| `codigo/run.py` | Orquestador: corre `sql/` en orden sobre `dwa.sqlite` (desde cero), baja los CSV de `MET_ARCHIVOS` a `TXT_`, registra `DQM_LOG` y `MET_SCRIPTS` |
+| `codigo/sql/*.sql` | Un script por tarea, nombrado etapa_paso (`1_4_corregir.sql`); cabecera `-- Etapa:` y `-- Descripción:` |
+| `codigo/tests.py` | Tests de aceptación de §5 |
+| `codigo/tablero/` | Tableros Streamlit: `app.py` (navegación), `estilo.py` (diseño común), `ventas.py` (DP01, paso 13a), `calidad.py` e `incidencias.py` (DQM, paso 13b); tema en `codigo/.streamlit/config.toml` |
+| `codigo/requirements.txt` | `streamlit` con versión fija (SQLite viene con Python) |
+| `codigo/dwa.sqlite` | Generada por `run.py` (no se versiona); se abre con SQLiteStudio |
+| `codigo/verificacion.py` / `.sql` | Arman `verificacion.sqlite` (copia de `dwa.sqlite` con los CSV originales como `CSV_*`/`CSV2_*`) y las consultas que comprueban cada cláusula de la consigna en SQLiteStudio |
+| `informe/` | `informe-idw.Rmd` / `.pdf`, `figuras.py` y las figuras, `revisar_entrega.py` |
 | `LEDGER.md` | Este archivo |
 
-Cómo correr (desde `tp/`):
+Cómo correr: `tableros.bat` (o `./tableros.sh`) para los tableros. Paso a paso, desde `codigo/`:
 
 ```
 pip install -r requirements.txt
@@ -34,6 +34,8 @@ python run.py
 python tests.py
 streamlit run tablero/app.py
 ```
+
+Informe, desde `informe/`: `python figuras.py`, knitear `informe-idw.Rmd`, `python revisar_entrega.py`. Entrega: `python empaquetar.py` desde `tp/`.
 
 ---
 
@@ -51,10 +53,10 @@ streamlit run tablero/app.py
 | Claves subrogadas (D5, cambio) | **UUID v7** (`uuidv7()`) en dimensiones y `DWM_HISTORIA` (19/11/2026, pedido de Andrés). Excepciones: `DWA_DIM_TIEMPO` usa clave inteligente `AAAAMMDD` (0 = desconocida), y los ids de `DQM_LOG` y `DQM_PROCESOS` siguen siendo secuencias porque el orden de ejecución importa (T2.9) |
 | Cabecera del pedido | Se agregó `DWA_DIM_PEDIDO` (no estaba en D4): sin ella los pedidos sin líneas de la Ingesta1 no tenían dónde vivir y D9 no se podía cumplir. Guarda también el flete, que es por pedido |
 | Área temporal | `TXT_` y `TMP_` guardan solo la ingesta en curso; se vacían al empezar la Ingesta2. Lo procesado queda en DWA y DQM |
-| Scripts compartidos | Los de validación, corrección, TMP, integración, carga y enriquecimiento son los mismos para las dos ingestas (paso 9b); leen la ingesta en curso de `DQM_CONTEXTO`. `16_ri_tmp.sql` corre solo en la Ingesta1 (en una ingesta incremental las referencias apuntan al DWA: lo cubre `21`) |
-| Tableros (D16, cambio) | **Streamlit** (19/11/2026), en lugar de Power BI con CSV. Lee `dwa.duckdb` directo en solo lectura; no hay export. Se descartó Evidence: su versión actual exige CLI propia, login y warehouse en la nube. `41_tableros.sql` registra los dos tableros en `MET_TABLEROS` y su publicación en `DQM_PROCESOS` |
+| Scripts compartidos | Los de validación, corrección, TMP, integración, carga y enriquecimiento son los mismos para las dos ingestas (paso 9b); leen la ingesta en curso de `DQM_CONTEXTO`. `1_7_ri_tmp.sql` corre solo en la Ingesta1 (en una ingesta incremental las referencias apuntan al DWA: lo cubre `21`) |
+| Tableros (D16, cambio) | **Streamlit** (19/11/2026), en lugar de Power BI con CSV. Lee `dwa.duckdb` directo en solo lectura; no hay export. Se descartó Evidence: su versión actual exige CLI propia, login y warehouse en la nube. `4_2_tableros.sql` registra los dos tableros en `MET_TABLEROS` y su publicación en `DQM_PROCESOS` |
 | Procesamiento parcial (19/11/2026) | Una fila que conserva un error después de corregir no pasa a `TMP_` (`filas_rechazadas`); antes el paso a `TMP_` fallaba si quedaba alguna. Decisión por ingesta en `DQM_DECISIONES` (etapa `INGESTA_GLOBAL`): CANCELADA si se rechaza alguna tabla, PARCIAL si hay filas rechazadas, TOTAL si no. Ingesta1 TOTAL, Ingesta2 PARCIAL (1 fila de world-data). El porcentaje de filas con error antes de corregir queda como indicador informativo |
-| Perfil del DWA (19/11/2026) | `24_perfilar_dwa.sql` perfila las tablas del DWA después de cada carga (paso 7, descriptivos de cada entidad procesada) |
+| Perfil del DWA (19/11/2026) | `2_6_perfilar_dwa.sql` perfila las tablas del DWA después de cada carga (paso 7, descriptivos de cada entidad procesada) |
 | Metadata completa (19/11/2026) | Todos los campos tienen descripción, incluidos DQM y MET; los de vistas remiten a su vista. `MET_ENTIDADES.filas` pasó a `filas_estimadas` porque el catálogo de DuckDB cuenta filas borradas |
 | Bajas (21/11/2026, cambio) | **Archivo `bajas.csv` opcional por ingesta** (`tabla,clave`). Ninguna ingesta lo trae, pero el camino existe y un test lo ejercita sobre una copia con bajas inyectadas. Baja lógica: `activo = false`, historia en `DWM_HISTORIA` (`activo` true → false), versión nueva en `DWM_VERSIONES` y huella `BAJA` en `DQM_PROCESOS`. Una baja de clave inexistente se registra en `DQM_ERRORES` y no se aplica. Un pedido dado de baja sale del DP01 y de los totales del cliente; sus líneas quedan en el hecho |
 | Modelo (21/11/2026, cambio) | `DWA_DIM_PEDIDO` queda solo con atributos descriptivos (fechas, envío, claves de negocio). El flete y los totales del pedido pasan a **`DWA_FACT_PEDIDOS`** (grano pedido), segundo hecho con las mismas dimensiones. El modelo se nombra como es: **constelación de dos hechos**, con el país como copo de nieve (cliente → país) |
@@ -62,11 +64,11 @@ streamlit run tablero/app.py
 | Linaje (21/11/2026) | **`MET_LINAJE`**: para cada campo de `TXT_`, `TMP_`, `DWA_` y `DP01_`, tabla y campo de origen, transformación y script. `TXT_` ← CSV y `TMP_` ← `TXT_` se generan del catálogo (mismos nombres); `DWA_` y `DP01_` se escriben a mano junto a la vista que los carga |
 | Pedido como dimensión degenerada (22/11/2026, cambio) | La rúbrica marcó `DWA_DIM_PEDIDO` como redundante (mismo grano que `DWA_FACT_PEDIDOS`). Se elimina: `pedido_id` queda como **dimensión degenerada** en los dos hechos (PK de `DWA_FACT_PEDIDOS`; `(pedido_id, producto_sk)` en ventas), y la dirección de envío pasa a **`DWA_DIM_DESTINO`** (una fila por destino distinto, con `pais_sk`). Las fechas van como `fecha_*_sk`. La historia del pedido se compara con valores de negocio (cliente, fechas, destino, flete) reconstruidos desde las dimensiones, con entidad `DWA_FACT_PEDIDOS`; el pedido se versiona en `DWM_VERSIONES` |
 | Enriquecimiento analítico (22/11/2026) | **RFM del cliente** (recencia, frecuencia y monto en quintiles 1 a 5 y segmento: Campeón, Leal, Nuevo, En riesgo, Perdido, Ocasional, Sin compras) y **clase ABC del producto** (A hasta el 80 % acumulado de ventas netas, B hasta el 95 %, C el resto) con su ranking. Solo pedidos activos. El segmento pasa al DP01 |
-| Recuperación desde otros datos (29/11/2026) | Tres reglas nuevas, con detección en `12_validar.sql`, corrección en `13_corregir.sql` y huella en `DQM_CORRECCIONES`: **DIRECCION_POR_ENVIO** (H19; ciudad que empieza con dígitos, se toma la dirección y ciudad únicas de los pedidos del cliente), **ESPACIOS_DOBLES** (H20) y **REGION_POR_CIUDAD** (H21). Segunda pasada: **EMPRESA_POR_ENVIO** (H25) y **DIRECCION_PERMUTADA** (H26), con control `COHERENCIA` entre el cliente y sus pedidos. Dos avisos informativos en el DQM (momento `aviso`, no bloquean): cabecera de pedido copiada sin líneas (H22) y novedad de cliente que cambia la ciudad y conserva el código postal (H23). Las líneas que no encuentran pedido o producto al cargar el hecho quedan como rechazadas en `DQM_PROCESOS` y `DQM_ERRORES` en lugar de perderse sin registro |
-| Incidencias por área (30/11/2026) | Pedido de Andrés: un tablero para avisar a cada área dueña del dato qué revisar o corregir en su sistema. **`MET_RESPONSABLES`** asigna cada tabla de origen a un área (Comercial, Ventas, Compras, RRHH, Logística, proveedor del score, proveedor de world-data). **`DQM_INCIDENCIAS`** (`42_incidencias.sql`, en las dos ingestas) junta por ingesta cuatro estados: *Corregido en el DWA* (cada fila de `DQM_CORRECCIONES`: el DWA ya tiene el valor bueno, falta corregir el origen), *A verificar* (avisos), *Rechazado* (errores que siguen después de corregir) y *Falta el dato* (score ausente y datos de world-data vacíos en los países del DWA). Cada incidencia lleva área, clave, campo, valor en origen, valor en el DWA, qué hacer y evidencia. Tercera página del tablero: filtro por área y estado, y descarga en CSV para mandarle al área |
+| Recuperación desde otros datos (29/11/2026) | Tres reglas nuevas, con detección en `1_3_validar.sql`, corrección en `1_4_corregir.sql` y huella en `DQM_CORRECCIONES`: **DIRECCION_POR_ENVIO** (H19; ciudad que empieza con dígitos, se toma la dirección y ciudad únicas de los pedidos del cliente), **ESPACIOS_DOBLES** (H20) y **REGION_POR_CIUDAD** (H21). Segunda pasada: **EMPRESA_POR_ENVIO** (H25) y **DIRECCION_PERMUTADA** (H26), con control `COHERENCIA` entre el cliente y sus pedidos. Dos avisos informativos en el DQM (momento `aviso`, no bloquean): cabecera de pedido copiada sin líneas (H22) y novedad de cliente que cambia la ciudad y conserva el código postal (H23). Las líneas que no encuentran pedido o producto al cargar el hecho quedan como rechazadas en `DQM_PROCESOS` y `DQM_ERRORES` en lugar de perderse sin registro |
+| Incidencias por área (30/11/2026) | Pedido de Andrés: un tablero para avisar a cada área dueña del dato qué revisar o corregir en su sistema. **`MET_RESPONSABLES`** asigna cada tabla de origen a un área (Comercial, Ventas, Compras, RRHH, Logística, proveedor del score, proveedor de world-data). **`DQM_INCIDENCIAS`** (`4_3_incidencias.sql`, en las dos ingestas) junta por ingesta cuatro estados: *Corregido en el DWA* (cada fila de `DQM_CORRECCIONES`: el DWA ya tiene el valor bueno, falta corregir el origen), *A verificar* (avisos), *Rechazado* (errores que siguen después de corregir) y *Falta el dato* (score ausente y datos de world-data vacíos en los países del DWA). Cada incidencia lleva área, clave, campo, valor en origen, valor en el DWA, qué hacer y evidencia. Tercera página del tablero: filtro por área y estado, y descarga en CSV para mandarle al área |
 | DER de control (21/11/2026) | `figuras.py` dibuja el DER de DQM, MET y DWM leyendo las columnas de `dwa.duckdb`, así no se desactualiza |
 | Entrega | `empaquetar.py` arma `entrega-idw.zip` (base, scripts, tableros, datos e informe); no se versiona |
-| Motor (01/12/2026, cambio) | Pedido de Andrés: **SQLite**, el motor que recomienda la consigna, en lugar de DuckDB. La base pasa a `dwa.sqlite` y se abre con SQLiteStudio. Consecuencias: (a) SQLite no lee CSV desde SQL, así que `run.py` baja cada archivo listado en `MET_ARCHIVOS` a su `TXT_` (texto tal como viene) y guarda filas leídas y encabezado original; todo lo demás sigue en SQL. (b) Sin macros ni `UNPIVOT`: las vistas largas listan cada campo y las comparaciones de la carga van campo por campo. (c) Claves subrogadas `INTEGER PRIMARY KEY` en lugar de UUID v7. (d) Cuartiles para outliers con funciones de ventana. La referencia para validar el cambio es la base DuckDB del commit `c32f985`: mismas filas y valores en cada tabla salvo claves subrogadas y fechas de ejecución |
+| Motor (01/12/2026, cambio) | Pedido de Andrés: **SQLite**, el motor que recomienda la consigna, en lugar de DuckDB. La base pasa a `dwa.sqlite` y se abre con SQLiteStudio. Consecuencias: (a) SQLite no lee CSV desde SQL, así que `run.py` baja cada archivo listado en `MET_ARCHIVOS` a su `TXT_` (texto tal como viene) y guarda filas leídas y encabezado original; todo lo demás sigue en SQL. (b) Sin macros ni `UNPIVOT`: las vistas largas listan cada campo y las comparaciones de la carga van campo por campo. (c) Claves subrogadas UUID v7 generadas en SQL (`randomblob()` y la hora en milisegundos), como valor por defecto de cada clave. Scripts renombrados a etapa_paso (`1_4_corregir.sql`), en el orden en que corren dentro de cada etapa. (d) Cuartiles para outliers con funciones de ventana. La referencia para validar el cambio es la base DuckDB del commit `c32f985`: mismas filas y valores en cada tabla salvo claves subrogadas y fechas de ejecución |
 | SQL no estándar usado (hasta c32f985, DuckDB) | `read_csv`, `UNPIVOT`, `COLUMNS(*)`, macros (`nn`, `acepta`, `integra`, `dif`, `huella`), `query_table`, `TRY_CAST`, `uuidv7()`. Todo lo demás es SQL estándar |
 
 ---
@@ -251,7 +253,7 @@ adquisición, T2 ingeniería, T3 actualización, T4 publicación.
 | 9 | Informe (`informe-idw.pdf`), validado con `validar-tp` y con una auditoría independiente de la consigna | `[x]` |
 | 10 | Rúbrica a 9: segundo hecho de pedidos, versiones con vigencia en la Memoria, bajas, linaje y DER de DQM/MET/DWM (21/11/2026) | `[x]` |
 | 11 | Segunda vuelta de rúbrica: pedido degenerado y dimensión destino, RFM y ABC, DER completo del DWA (22/11/2026) | `[x]` |
-| 12 | Tablero de incidencias por área (`42_incidencias.sql`, `tablero/incidencias.py`) | `[x]` 30/11/2026 |
+| 12 | Tablero de incidencias por área (`4_3_incidencias.sql`, `tablero/incidencias.py`) | `[x]` 30/11/2026 |
 | 13 | Presentación de 10 minutos | `[ ]` |
 
 Última corrida (30/11/2026): `run.py` 36 ejecuciones OK, `tests.py` **49/49**, `revisar_entrega.py` 0 hallazgos, ZIP de 55 archivos.
