@@ -41,6 +41,9 @@ header-includes:
   - \apptocmd{\tableofcontents}{\clearpage}{}{}
   - \apptocmd{\maketitle}{\thispagestyle{empty}}{}{}
   - \usepackage{fvextra}
+  - \usepackage[titles]{tocloft}
+  - \setlength{\emergencystretch}{3em}
+  - \renewcommand{\cftsecleader}{\cftdotfill{\cftdotsep}}
   - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\},fontsize=\scriptsize}
 ---
 
@@ -58,6 +61,9 @@ knitr::opts_chunk$set(
   out.width = "100%",
   fig.align = "center"
 )
+# Con el formato explícito, kable respeta longtable = FALSE; si lo detecta solo, todas salen longtable
+# y se parten entre páginas sin encabezado.
+options(knitr.table.format = "latex")
 
 # Todos los números salen en vivo de la base que genera `python run.py`.
 con <- dbConnect(RSQLite::SQLite(), "../codigo/dwa.sqlite", flags = RSQLite::SQLITE_RO)
@@ -65,10 +71,13 @@ q <- function(sql) dbGetQuery(con, sql)
 v <- function(sql) q(sql)[[1]][1]
 n <- function(x, d = 0) format(round(x, d), big.mark = ".", decimal.mark = ",", nsmall = d)
 
-tabla <- function(df, caption, anchos, align = NULL) {
-  t <- knitr::kable(df, booktabs = TRUE, caption = caption, align = align, linesep = "",
+# Las tablas cortas van como flotante y nunca se parten; las largas (largo = TRUE) se parten
+# repitiendo el encabezado.
+tabla <- function(df, caption, anchos, align = NULL, largo = FALSE, letra = 10) {
+  t <- knitr::kable(df, booktabs = TRUE, caption = caption, align = align, linesep = "", longtable = largo,
                     format.args = list(big.mark = ".", decimal.mark = ",")) |>
-    kableExtra::kable_styling(latex_options = c("HOLD_position"), position = "center", font_size = 10)
+    kableExtra::kable_styling(latex_options = c("HOLD_position", if (largo) "repeat_header"), position = "center",
+                              font_size = letra, repeat_header_text = "(continuación)")
   for (i in seq_along(anchos)) t <- kableExtra::column_spec(t, i, width = anchos[i])
   t
 }
@@ -97,11 +106,11 @@ capas <- data.frame(
                 "Ejecuciones, procesos, controles, errores, correcciones, perfil y decisiones",
                 "Scripts, entidades, atributos, linaje, reglas de formato, equivalencias de país y tableros"))
 names(capas)[1] <- "Prefijo"
-knitr::kable(capas, booktabs = TRUE, caption = "Capas del DWA", linesep = "") |>
+knitr::kable(capas, booktabs = TRUE, caption = "Capas del DWA", linesep = "", longtable = FALSE) |>
   kableExtra::kable_styling(latex_options = "HOLD_position", position = "center", font_size = 10) |>
   kableExtra::column_spec(1, width = "1.6cm") |>
   kableExtra::column_spec(2, width = "3.4cm") |>
-  kableExtra::column_spec(3, width = "10cm")
+  kableExtra::column_spec(3, width = "9.6cm")
 ```
 
 *Nota.* Las capas `TXT_` y `TMP_` guardan solo la ingesta en curso: al empezar la Ingesta2 se vacían, porque lo procesado ya quedó en el DWA y en el DQM.
@@ -123,7 +132,7 @@ Cada tabla se copió primero a una `TXT_` con todos los campos en texto. Sobre e
 ```{r errores-i1}
 e1 <- q("select tabla || '.' || campo as Campo, tipo_control as Control, regla as Regla, count(*) as Errores
          from DQM_ERRORES where ingesta = 1 and proposito = 'diagnostico' group by tabla, campo, tipo_control, regla order by Errores desc")
-tabla(e1, "Errores detectados en la Ingesta1", c("4.5cm", "2.3cm", "4.5cm", "2cm"), c("l", "l", "l", "r"))
+tabla(e1, "Errores detectados en la Ingesta1", c("4.5cm", "3cm", "4.2cm", "1.6cm"), c("l", "l", "l", "r"))
 ```
 
 *Nota.* `r v("select count(*) from DQM_CONTROLES where ingesta = 1 and proposito = 'diagnostico'")` controles evaluados sobre las once tablas. No hubo claves primarias duplicadas ni referencias rotas.
@@ -137,7 +146,7 @@ La consigna pide describir cómo se corregiría cada error y admite corregir los
 ```{r correcciones}
 c1 <- q("select regla as Regla, count(*) as Correcciones, min(evidencia) as Criterio
          from DQM_CORRECCIONES where ingesta = 1 group by regla order by 2 desc")
-tabla(c1, "Correcciones aplicadas en la Ingesta1", c("3.6cm", "2.2cm", "9cm"), c("l", "r", "l"))
+tabla(c1, "Correcciones aplicadas en la Ingesta1", c("3.6cm", "2.2cm", "8.6cm"), c("l", "r", "l"))
 ```
 
 La fecha centinela pasa a nulo, que en el DWA se lee como fecha desconocida. El sinónimo `MX` pasa a `Mexico` según la tabla de equivalencias `MET_PAISES`. El código postal se completa con ceros a cinco dígitos; la Ingesta2 muestra que el origen sí guarda el cero cuando lo trae como texto (ANATR llega con `05021`). Cinco reglas recuperan datos desde otras filas del propio origen. La dirección y la ciudad de QUEDE se toman de sus `r v("select count(*) from DWA_FACT_PEDIDOS p join DWA_DIM_CLIENTE c on c.cliente_sk = p.cliente_sk where c.cliente_id = 'QUEDE'")` pedidos, que envían todos a `Rua da Panificadora 12`, Rio de Janeiro. La región del proveedor 10 pasa a SP, la única región de las demás filas de Sao Paulo. Los espacios dobles se dejan en uno. Cuando todos los pedidos de un cliente dicen lo mismo, eso corrige al cliente: BLONP figura como "Blondesddsl père et fils" y sus 11 pedidos, que van a su misma dirección, dicen "Blondel père et fils"; BOLID figura en `67C Araquil` y sus pedidos van a `C/ Araquil 67`, los mismos caracteres en otro orden, igual que COMMI. La razón social solo se corrige si difiere en letras: GALED y TRADH, cuyos pedidos cambian una tilde, quedan como están, y ALFKI no se toca porque sus pedidos no coinciden entre sí. Cada recuperación exige que el dato de referencia sea único; si hubiera dos candidatos, el error queda y la fila no pasa. Después de corregir, la misma validación vuelve a correr y da `r v("select count(*) from DQM_ERRORES where ingesta = 1 and proposito = 'filtro'")` errores.
@@ -146,7 +155,7 @@ La fecha centinela pasa a nulo, que en el DWA se lee como fecha desconocida. El 
 
 `DQM_PERFIL` guarda por campo la cantidad de filas, nulos, valores distintos, mínimo, máximo, promedio, desvío y outliers (valores fuera de 1,5 veces el rango intercuartílico). Los nulos que aparecen son estructurales: `region` falta en `r v("select nulos from DQM_PERFIL where ingesta = 1 and tabla = 'customers' and campo = 'region'")` de los 91 clientes porque muchos países no usan región, y `reportsTo` es nulo solo para el vicepresidente, que no reporta a nadie. Se reportan pero no bloquean la carga.
 
-Los outliers más numerosos están en `order_details.unitPrice` (`r v("select outliers from DQM_PERFIL where ingesta = 1 and tabla = 'order_details' and campo = 'unitPrice'")`), `order_details.quantity` (`r v("select outliers from DQM_PERFIL where ingesta = 1 and tabla = 'order_details' and campo = 'quantity'")`) y `orders.freight` (`r v("select outliers from DQM_PERFIL where ingesta = 1 and tabla = 'orders' and campo = 'freight'")`). Corresponden a productos caros y pedidos grandes, coherentes con el resto de cada pedido, así que se conservan: descartarlos achicaría las ventas más importantes.
+Los outliers más numerosos están en `unitPrice` (`r v("select outliers from DQM_PERFIL where ingesta = 1 and tabla = 'order_details' and campo = 'unitPrice'")`) y `quantity` (`r v("select outliers from DQM_PERFIL where ingesta = 1 and tabla = 'order_details' and campo = 'quantity'")`) de `order_details`, y en `orders.freight` (`r v("select outliers from DQM_PERFIL where ingesta = 1 and tabla = 'orders' and campo = 'freight'")`). Corresponden a productos caros y pedidos grandes, coherentes con el resto de cada pedido, así que se conservan: descartarlos achicaría las ventas más importantes.
 
 ## Paso a TMP
 
@@ -197,7 +206,7 @@ umb <- data.frame(
                 "Filas perdidas entre TXT y TMP que no son rechazos registrados", "Tablas rechazadas"),
   Umbral = c("hasta 5 %", "0", "0", "informativo", "99 % o más", "hasta 5 %", "0",
              "0 (si no, se cancela)"))
-tabla(umb, "Indicadores y umbrales de decisión", c("2.8cm", "8.8cm", "3.4cm"), c("l", "l", "l"))
+tabla(umb, "Indicadores y umbrales de decisión", c("2.8cm", "8.4cm", "3.4cm"), c("l", "l", "l"))
 ```
 
 *Nota.* La decisión de cada tabla y de la ingesta completa queda en `DQM_DECISIONES` con el valor de cada indicador.
@@ -215,7 +224,7 @@ c_i1 <- q("select destino as Destino, origen as Origen, filas_escritas as Filas
            from DQM_PROCESOS where ingesta = 1 and script = '2_3_cargar_dwa.sql' and accion = 'ALTA'
              and destino <> 'DWM_HISTORIA' order by proceso_id")
 knitr::kable(c_i1, booktabs = TRUE, caption = "Carga inicial del DWA, en orden de ejecución",
-             linesep = "", format.args = list(big.mark = ".")) |>
+             linesep = "", format.args = list(big.mark = "."), longtable = FALSE) |>
   kableExtra::kable_styling(latex_options = "HOLD_position", position = "center", font_size = 10) |>
   kableExtra::column_spec(1, width = "5.6cm") |>
   kableExtra::column_spec(2, width = "7.4cm") |>
@@ -256,12 +265,12 @@ m <- q("select h.entidad as Entidad,
                  where x.ingesta = 2 and x.entidad = h.entidad order by campo)) as Campos
         from DWM_HISTORIA h where h.ingesta = 2 group by h.entidad order by h.entidad")
 names(m)[4] <- "Campos modificados"
-knitr::kable(m, booktabs = TRUE, caption = "Modificaciones registradas en la Memoria", linesep = "") |>
+knitr::kable(m, booktabs = TRUE, caption = "Modificaciones registradas en la Memoria", linesep = "", longtable = FALSE) |>
   kableExtra::kable_styling(latex_options = "HOLD_position", position = "center", font_size = 10) |>
   kableExtra::column_spec(1, width = "4.4cm") |>
   kableExtra::column_spec(2, width = "2.4cm") |>
   kableExtra::column_spec(3, width = "1.3cm") |>
-  kableExtra::column_spec(4, width = "6.4cm")
+  kableExtra::column_spec(4, width = "6cm")
 ```
 
 *Nota.* Valores anteriores y nuevos de cada campo en `DWM_HISTORIA`.
@@ -380,7 +389,7 @@ El código completo va en el ZIP de entrega, en `codigo/` (y `figuras.py`, en `i
 
 ```{r scripts}
 s <- q("select script as Script, etapa as Etapa, descripcion as `Descripción` from MET_SCRIPTS where script like '%.sql' order by rowid")
-tabla(s, "Scripts SQL", c("5.2cm", "2.8cm", "8cm"), align = "lll")
+tabla(s, "Scripts SQL", c("5.6cm", "2.5cm", "6.6cm"), align = "lll", largo = TRUE, letra = 9)
 ```
 
 ```{r python}
@@ -393,7 +402,7 @@ py <- c("../codigo/run.py", "../codigo/tests.py", "../codigo/verificacion.py",
         sort(list.files("../codigo/tablero", pattern = "\\.py$", full.names = TRUE)), "figuras.py")
 dp <- data.frame(Archivo = sub("^\\.\\./codigo/", "", py), `Descripción` = vapply(py, doc1, ""),
                  check.names = FALSE, row.names = NULL)
-tabla(dp, "Programas en Python", c("4cm", "12cm"), align = "ll")
+tabla(dp, "Programas en Python", c("4cm", "11cm"), align = "ll")
 ```
 
 ```{r cierre, include=FALSE}
