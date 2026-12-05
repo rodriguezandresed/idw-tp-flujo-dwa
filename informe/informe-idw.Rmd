@@ -389,7 +389,7 @@ dp01_est <- q("select campo as Campo, tipo as Tipo, descripcion as `Descripción
                from MET_ATRIBUTOS
                where tabla = 'DP01_VENTAS_CLIENTE_PAIS'
                order by rowid")
-tabla(dp01_est, "Estructura del producto de datos DP01_VENTAS_CLIENTE_PAIS",
+tabla(dp01_est, "Estructura del producto de datos DP01\\_VENTAS\\_CLIENTE\\_PAIS",
       c("3.8cm", "2.4cm", "8.6cm"), align = "lll", largo = TRUE, letra = 9)
 ```
 

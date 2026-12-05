@@ -36,9 +36,11 @@ INSERT INTO DWA_DIM_TIEMPO (fecha_sk, nombre_mes, nombre_dia)
 SELECT 0, 'desconocida', 'desconocida' WHERE NOT EXISTS (SELECT 1 FROM DWA_DIM_TIEMPO WHERE fecha_sk = 0);
 
 INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
-SELECT (SELECT ingesta FROM DQM_CONTEXTO), '2_3_cargar_dwa.sql', 'calendario 1996-1998', 'DWA_DIM_TIEMPO', 'ALTA', count(*), count(*), 0
-FROM DWA_DIM_TIEMPO WHERE (SELECT ingesta FROM DQM_CONTEXTO) = 1
-HAVING count(*) > 0;
+-- Solo en la Ingesta1: el calendario no se vuelve a cargar. (Un agregado sin GROUP BY devuelve
+-- una fila aunque el WHERE no deje ninguna, por eso la condición va afuera del conteo.)
+SELECT (SELECT ingesta FROM DQM_CONTEXTO), '2_3_cargar_dwa.sql', 'calendario 1996-1998', 'DWA_DIM_TIEMPO', 'ALTA', n, n, 0
+FROM (SELECT count(*) AS n FROM DWA_DIM_TIEMPO)
+WHERE (SELECT ingesta FROM DQM_CONTEXTO) = 1;
 
 -- ============================================================ 2. País
 -- Países estándar que aparecen en clientes, proveedores, empleados y envíos.
