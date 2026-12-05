@@ -1,4 +1,4 @@
-"""Figuras del informe: flujo de capas, modelo dimensional y DER de DQM, MET y DWM.
+"""Figuras del informe: flujo de capas, modelo dimensional y DER de DWA, DQM, MET y DWM.
 
     python ../codigo/run.py && python figuras.py
 
@@ -19,10 +19,11 @@ DB = "../codigo/dwa.sqlite"
 AZUL, GRIS, VERDE, NARANJA = "#1f4e79", "#595959", "#2e7d32", "#b45309"
 
 
-def caja(ax, x, y, w, h, titulo, cuerpo="", color=AZUL, fs=12):
+def caja(ax, x, y, w, h, titulo, cuerpo="", color=AZUL, fs=12, fs_titulo=None):
     ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.02,rounding_size=0.08",
                                 fc="white", ec=color, lw=1.6))
-    ax.text(x + w / 2, y + h - 0.18, titulo, ha="center", va="top", fontsize=fs, weight="bold", color=color)
+    ax.text(x + w / 2, y + h - 0.18, titulo, ha="center", va="top",
+            fontsize=fs_titulo or fs, weight="bold", color=color)
     if cuerpo:
         ax.text(x + w / 2, y + h - 0.48, cuerpo, ha="center", va="top", fontsize=fs - 1.5, color="#222222",
                 linespacing=1.25)
@@ -41,27 +42,27 @@ def flecha(ax, x1, y1, x2, y2, texto="", color=GRIS):
 
 def flujo():
     fig, ax = plt.subplots(figsize=(11, 3.6))
-    ax.set_xlim(0, 15.4)
+    ax.set_xlim(0, 15.8)
     ax.set_ylim(0, 4.6)
     ax.axis("off")
     caja(ax, 0.1, 2.2, 2.2, 2.2, "CSV", "Ingesta1\n(11 tablas)\n\nIngesta2\n(novedades,\nscore, países)", GRIS)
     caja(ax, 2.9, 2.2, 2.2, 2.2, "TXT_", "todo texto\n\nperfilado\nvalidación\ncorrección")
     caja(ax, 5.7, 2.2, 2.2, 2.2, "TMP_", "tipos del DER\nclave primaria\n\nintegridad\nreferencial")
     caja(ax, 8.5, 2.2, 2.6, 2.2, "DWA_", "7 dimensiones\n2 hechos (línea\ny pedido)\n\nenriquecimiento")
-    caja(ax, 8.5, 0.2, 2.6, 1.1, "DWM_", "historia por campo\nversiones con vigencia", NARANJA)
+    caja(ax, 8.5, 0.2, 2.6, 1.15, "DWM_", "historia por campo\nversiones con vigencia", NARANJA)
     caja(ax, 11.7, 2.2, 1.7, 2.2, "DP01_", "ventas 1998\ncliente × país\n× mes", VERDE)
-    caja(ax, 13.8, 2.2, 1.5, 2.2, "Tableros", "Streamlit\n\nventas\ncalidad", VERDE)
+    caja(ax, 13.8, 2.2, 1.9, 2.2, "Tableros", "Streamlit\n\nventas\ncalidad\nincidencias", VERDE)
     flecha(ax, 2.3, 3.3, 2.9, 3.3)
     flecha(ax, 5.1, 3.3, 5.7, 3.3)
     flecha(ax, 7.9, 3.3, 8.5, 3.3)
-    flecha(ax, 9.8, 2.2, 9.8, 1.35)
+    flecha(ax, 9.8, 2.2, 9.8, 1.40)
     flecha(ax, 11.1, 3.3, 11.7, 3.3)
     flecha(ax, 13.4, 3.3, 13.8, 3.3)
-    ax.add_patch(FancyBboxPatch((0.1, 0.2), 7.8, 1.1, boxstyle="round,pad=0.02", fc="#eef3f8", ec=AZUL, lw=1.2))
-    ax.text(4.0, 0.75, "DQM_  log · procesos · controles · errores\ncorrecciones · perfil · decisiones",
+    ax.add_patch(FancyBboxPatch((0.1, 0.2), 7.8, 1.15, boxstyle="round,pad=0.02", fc="#eef3f8", ec=AZUL, lw=1.2))
+    ax.text(4.0, 0.775, "DQM_  log · procesos · controles · errores\ncorrecciones · perfil · decisiones · incidencias",
             ha="center", va="center", fontsize=11, color=AZUL)
-    ax.add_patch(FancyBboxPatch((11.7, 0.2), 3.6, 1.1, boxstyle="round,pad=0.02", fc="#f3f3f3", ec=GRIS, lw=1.2))
-    ax.text(13.5, 0.75, "MET_  scripts · entidades · atributos\nlinaje · reglas de formato\npaíses · tableros",
+    ax.add_patch(FancyBboxPatch((11.5, 0.2), 4.2, 1.15, boxstyle="round,pad=0.02", fc="#f3f3f3", ec=GRIS, lw=1.2))
+    ax.text(13.6, 0.775, "MET_  scripts · entidades · linaje\natributos · formato · países\narchivos · responsables · tableros",
             ha="center", va="center", fontsize=10.5, color=GRIS)
     fig.tight_layout()
     fig.savefig("fig_flujo.png", dpi=200)
@@ -69,16 +70,16 @@ def flujo():
 
 def estrella():
     fig, ax = plt.subplots(figsize=(10.5, 8.6))
-    ax.set_xlim(0, 14)
+    ax.set_xlim(0, 14.4)
     ax.set_ylim(0, 11.4)
     ax.axis("off")
     hechos = {
-        "V": (0.3, 3.3, 6.4, 4.7, "DWA_FACT_VENTAS",
+        "V": (0.2, 3.3, 6.7, 4.7, "DWA_FACT_VENTAS",
               "grano: línea de pedido\n\nventa_sk · pedido_id (degenerada) · producto_sk\ncliente_sk · empleado_sk\n"
               "transportista_sk · destino_sk · pais_envio_sk\nfecha_pedido_sk · fecha_envio_sk\n\n"
               "precio_unitario · cantidad · descuento\n"
               "importe_bruto* · importe_neto* · flete_asignado*\ndias_entrega* · entrega_tardia*"),
-        "P": (7.3, 3.3, 6.4, 4.7, "DWA_FACT_PEDIDOS",
+        "P": (7.5, 3.3, 6.7, 4.7, "DWA_FACT_PEDIDOS",
               "grano: pedido\n\npedido_sk · pedido_id (degenerada) · cliente_sk\nempleado_sk · transportista_sk · destino_sk\n"
               "pais_envio_sk · fecha_pedido_sk\nfecha_requerida_sk · fecha_envio_sk\n\nflete · activo\n"
               "cantidad_lineas* · unidades* · importe_bruto*\nimporte_total* · dias_entrega* · entrega_tardia*"),
@@ -86,29 +87,30 @@ def estrella():
     for x, y, w, h, t, c in hechos.values():
         caja(ax, x, y, w, h, t, c, AZUL, 12.5)
     dims = {
-        "tiempo": (0.2, 9.4, "DWA_DIM_TIEMPO", "fecha_sk (AAAAMMDD)\nanio · trimestre · mes · día"),
-        "destino": (5.0, 9.4, "DWA_DIM_DESTINO", "destino_sk · destinatario\ndirección · ciudad · país"),
-        "producto": (9.8, 9.4, "DWA_DIM_PRODUCTO", "producto_sk · categoría\nclase_abc* · ranking*"),
-        "cliente": (0.2, 1.1, "DWA_DIM_CLIENTE", "cliente_sk · cliente_id · ciudad\nscore · segmento_rfm* (RFM)"),
-        "empleado": (5.0, 1.1, "DWA_DIM_EMPLEADO", "empleado_sk · empleado_id\ncargo · jefe* · antigüedad*"),
-        "transportista": (9.8, 1.1, "DWA_DIM_TRANSPORTISTA", "transportista_sk\ntransportista_id · nombre"),
+        "tiempo": (0.15, 9.4, "DWA_DIM_TIEMPO", "fecha_sk (AAAAMMDD)\naño · trimestre · mes · día"),
+        "destino": (4.95, 9.4, "DWA_DIM_DESTINO", "destino_sk · destinatario\ndirección · ciudad · país"),
+        "producto": (9.75, 9.4, "DWA_DIM_PRODUCTO", "producto_sk · categoría\nclase_abc* · ranking*"),
+        "cliente": (0.15, 1.1, "DWA_DIM_CLIENTE", "cliente_sk · cliente_id · ciudad\nscore · segmento_rfm* (RFM)"),
+        "empleado": (4.95, 1.1, "DWA_DIM_EMPLEADO", "empleado_sk · empleado_id\ncargo · jefe* · antigüedad*"),
+        "transportista": (9.75, 1.1, "DWA_DIM_TRANSPORTISTA", "transportista_sk\ntransportista_id · nombre"),
     }
     for x, y, t, c in dims.values():
-        caja(ax, x, y, 4.0, 1.5, t, c, GRIS, 12.5)
+        caja(ax, x, y, 4.5, 1.5, t, c, GRIS, 12.5, fs_titulo=11.5)
     # País: copo de nieve, colgado del cliente y del envío; sale a la izquierda del hecho de ventas.
-    caja(ax, 0.2, -0.9, 4.0, 1.5, "DWA_DIM_PAIS", "pais_sk · pais · población\nPBI · pbi_per_capita*", GRIS, 12.5)
+    caja(ax, 0.15, -0.9, 4.5, 1.5, "DWA_DIM_PAIS", "pais_sk · país · población\nPBI · pbi_per_capita*", GRIS, 12.5,
+         fs_titulo=11.5)
     usa = {"tiempo": "VP", "destino": "VP", "producto": "V", "cliente": "VP", "empleado": "VP", "transportista": "VP"}
     for d, hs in usa.items():
         x, y, _, _ = dims[d]
         arriba = y > 5
         for h in hs:
             hx, hy, hw, hh, _, _ = hechos[h]
-            px = min(max(x + 2.0, hx + 0.4), hx + hw - 0.4)
-            linea(ax, x + 2.0, y if arriba else y + 1.5, px, hy + hh if arriba else hy)
-    linea(ax, 2.2, 1.1, 2.2, 0.6)        # cliente -> país
-    ax.text(4.6, -0.15, "cliente → país y destino → país: copo de nieve · pais_envio_sk en los dos hechos\n"
-            "* campo de la capa de Enriquecimiento · claves _sk: UUID v7",
-            ha="left", va="center", fontsize=11.5, color=GRIS, linespacing=1.5)
+            px = min(max(x + 2.25, hx + 0.4), hx + hw - 0.4)
+            linea(ax, x + 2.25, y if arriba else y + 1.5, px, hy + hh if arriba else hy)
+    linea(ax, 2.4, 1.1, 2.4, 0.6)        # cliente -> país
+    ax.text(4.95, -0.15, "cliente → país y destino → país: copo de nieve · pais_envio_sk en ambos hechos\n"
+            "* capa de Enriquecimiento · claves _sk: UUID v7 (salvo fecha_sk AAAAMMDD)",
+            ha="left", va="center", fontsize=11.0, color=GRIS, linespacing=1.5)
     ax.set_ylim(-1.0, 11.0)
     fig.tight_layout()
     fig.savefig("fig_estrella.png", dpi=200)
@@ -138,8 +140,8 @@ def tabla_der(ax, cols, tabla, x, y_top, color):
     h = CAB + FILA * len(cols) + 0.15
     ax.add_patch(FancyBboxPatch((x, y_top - h), ANCHO, h, boxstyle="square,pad=0", fc="white", ec=color, lw=1.4))
     ax.add_patch(FancyBboxPatch((x, y_top - CAB), ANCHO, CAB, boxstyle="square,pad=0", fc=color, ec=color, lw=1.4))
-    ax.text(x + ANCHO / 2, y_top - CAB / 2, tabla, ha="center", va="center", fontsize=10.5, weight="bold",
-            color="white")
+    ax.text(x + ANCHO / 2, y_top - CAB / 2, tabla, ha="center", va="center",
+            fontsize=9.8 if len(tabla) >= 20 else 10.5, weight="bold", color="white")
     for i, (c, t) in enumerate(cols):
         yy = y_top - CAB - FILA * (i + 0.5) - 0.05
         ax.text(x + 0.12, yy, c, ha="left", va="center", fontsize=10.5,
@@ -222,15 +224,16 @@ def der_dqm():
     der("fig_der_dqm.png", [
         ["DQM_DECISIONES", "DQM_PROCESOS", "DQM_LOG"],
         ["DQM_CONTROLES", "DQM_ERRORES", "DQM_CORRECCIONES"],
-        ["DQM_PERFIL", "DQM_CONTEXTO", None],
+        ["DQM_PERFIL", "DQM_CONTEXTO", "DQM_INCIDENCIAS"],
     ], [
-        ("DQM_DECISIONES", "DQM_PROCESOS", "ingesta, tabla\n(filas rechazadas)"),
+        ("DQM_DECISIONES", "DQM_PROCESOS", "ingesta, tabla\n(rechazadas)"),
         ("DQM_DECISIONES", "DQM_CONTROLES", "ingesta, tabla"),
-        ("DQM_ERRORES", "DQM_CONTROLES", "ingesta, proposito,\ntabla, campo,\ntipo_control"),
+        ("DQM_ERRORES", "DQM_CONTROLES", "ingesta,\nproposito,\ntabla, campo,\ntipo_control"),
         ("DQM_CORRECCIONES", "DQM_ERRORES", "ingesta, tabla,\nfila, campo"),
-    ], "Todas las tablas llevan la ingesta de DQM_CONTEXTO. DQM_LOG y DQM_PROCESOS se\n"
-       "relacionan con MET_SCRIPTS por script. Sin claves foráneas declaradas: las\n"
-       "relaciones son lógicas (campos que comparten).", AZUL)
+        ("DQM_INCIDENCIAS", "DQM_CORRECCIONES", "ingesta, tabla,\nclave, campo"),
+    ], "Todas las tablas llevan la ingesta de DQM_CONTEXTO. DQM_LOG y DQM_PROCESOS se relacionan\n"
+       "con MET_SCRIPTS por script. DQM_INCIDENCIAS consolida DQM_CORRECCIONES, DQM_ERRORES y\n"
+       "faltantes del DWA con el área de MET_RESPONSABLES. Sin claves foráneas declaradas (relaciones lógicas).", AZUL)
 
 
 def der_met():
@@ -238,6 +241,7 @@ def der_met():
         ["MET_ENTIDADES", "MET_ATRIBUTOS", "MET_DESCRIPCIONES"],
         ["MET_FORMATO", "MET_LINAJE", "MET_SCRIPTS"],
         ["MET_PAISES", "MET_PAISES_CP5", "MET_TABLEROS"],
+        ["MET_ARCHIVOS", "MET_ENCABEZADOS", "MET_RESPONSABLES"],
     ], [
         ("MET_ATRIBUTOS", "MET_ENTIDADES", "tabla"),
         ("MET_DESCRIPCIONES", "MET_ATRIBUTOS", "tabla, campo"),
@@ -245,9 +249,11 @@ def der_met():
         ("MET_LINAJE", "MET_SCRIPTS", "script"),
         ("MET_FORMATO", "MET_ATRIBUTOS", ""),
         ("MET_PAISES_CP5", "MET_PAISES", "pais =\npais_estandar"),
+        ("MET_ENCABEZADOS", "MET_ARCHIVOS", "archivo"),
     ], "MET_LINAJE → MET_ATRIBUTOS por (tabla, campo) y por (origen_tabla, origen_campo).\n"
-       "MET_FORMATO → MET_ATRIBUTOS por (TXT_ o TMP_ + tabla, campo). MET_ENTIDADES y\n"
-       "MET_ATRIBUTOS los completa 9_1_metadata.sql desde el catálogo de SQLite.", GRIS)
+       "MET_FORMATO → MET_ATRIBUTOS por (TXT_ o TMP_ + tabla, campo). MET_ARCHIVOS → MET_ENTIDADES\n"
+       "por tabla_txt; MET_RESPONSABLES asigna área a cada tabla de origen (usado por DQM_INCIDENCIAS).\n"
+       "MET_ENTIDADES y MET_ATRIBUTOS los completa 9_1_metadata.sql desde el catálogo de SQLite.", GRIS)
 
 
 def der_dwm():
@@ -257,8 +263,8 @@ def der_dwm():
         ("DWM_HISTORIA", "DWA_DIM_CLIENTE", "entidad,\nclave"),
         ("DWM_VERSIONES", "DWA_DIM_CLIENTE", "entidad,\nclave"),
     ], "DWA_DIM_CLIENTE como ejemplo: entidad es el nombre de la tabla del DWA y clave, su\n"
-       "clave de negocio. DWM_VERSIONES versiona las seis dimensiones con clave de negocio;\n"
-       "DWM_HISTORIA, además, los cambios de los dos hechos.", NARANJA)
+       "clave de negocio. DWM_VERSIONES versiona las seis dimensiones con clave de negocio\n"
+       "y DWA_FACT_PEDIDOS; DWM_HISTORIA registra los cambios campo a campo (incluidos ambos hechos).", NARANJA)
 
 
 if __name__ == "__main__":
