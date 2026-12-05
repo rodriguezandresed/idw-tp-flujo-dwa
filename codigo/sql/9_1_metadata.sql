@@ -1,17 +1,13 @@
 -- Etapa: 2 · Ingeniería (pasos 5, 6, 7) y 3 · Actualización (paso 9j)
 -- Descripción: Actualiza MET_ENTIDADES y MET_ATRIBUTOS con todas las tablas, vistas y campos de la base, sus capas y descripciones; marca lo nuevo o cambiado en la ingesta en curso; completa el linaje que sale del catálogo (TXT_, TMP_ y campos de control del DWA).
 
--- Cantidad de filas de cada tabla: ANALYZE la deja en sqlite_stat1 (primer número de 'stat').
-ANALYZE;
-
 -- Tablas y vistas de la base (sin las internas de SQLite ni las temporales de cada script).
 DROP VIEW IF EXISTS objetos;
 CREATE TEMP VIEW objetos AS
-SELECT m.name AS tabla, 'TABLA' AS tipo,
-       coalesce((SELECT CAST(s.stat AS INTEGER) FROM sqlite_stat1 s WHERE s.tbl = m.name LIMIT 1), 0) AS filas
+SELECT m.name AS tabla, 'TABLA' AS tipo
 FROM sqlite_master m WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\'
 UNION ALL
-SELECT m.name, 'VISTA', NULL FROM sqlite_master m WHERE m.type = 'view';
+SELECT m.name, 'VISTA' FROM sqlite_master m WHERE m.type = 'view';
 
 DROP VIEW IF EXISTS capa_por_prefijo;
 CREATE TEMP VIEW capa_por_prefijo AS
@@ -32,19 +28,13 @@ CREATE TEMP VIEW columnas AS
 SELECT o.tabla, o.tipo AS tipo_objeto, c.cid AS posicion, c.name AS campo, c.type AS tipo
 FROM objetos o, pragma_table_info(o.tabla) c;
 
--- Entidades nuevas.
+-- Entidades nuevas (filas se completa al final tras ANALYZE).
 INSERT INTO MET_ENTIDADES (tabla, capa, tipo, descripcion, filas, ingesta_actualizacion)
-SELECT o.tabla, coalesce(d.capa, c.capa), o.tipo, d.descripcion, o.filas, (SELECT ingesta FROM DQM_CONTEXTO)
+SELECT o.tabla, coalesce(d.capa, c.capa), o.tipo, d.descripcion, NULL, (SELECT ingesta FROM DQM_CONTEXTO)
 FROM objetos o
 JOIN capa_por_prefijo c ON c.tabla = o.tabla
 LEFT JOIN MET_DESCRIPCIONES d ON d.tabla = o.tabla AND d.campo = '*'
 WHERE o.tabla NOT IN (SELECT tabla FROM MET_ENTIDADES);
-
--- Entidades existentes cuyo volumen cambió: se actualizan y se marcan con la ingesta en curso.
-UPDATE MET_ENTIDADES AS e
-SET filas = o.filas, ingesta_actualizacion = (SELECT ingesta FROM DQM_CONTEXTO)
-FROM objetos o
-WHERE o.tabla = e.tabla AND o.filas IS NOT e.filas;
 
 -- Descripciones agregadas después del alta de la entidad.
 UPDATE MET_ENTIDADES AS e SET descripcion = d.descripcion
@@ -114,6 +104,17 @@ WHERE c.tabla LIKE 'DWA\_%' ESCAPE '\' AND c.tipo_objeto = 'TABLA'
   AND (c.campo IN ('ingesta_alta', 'ingesta_modif', 'activo')
        OR (c.tabla LIKE 'DWA\_%' ESCAPE '\' AND c.tabla <> 'DWA_DIM_TIEMPO' AND c.posicion = 0 AND c.campo LIKE '%\_sk' ESCAPE '\'))
   AND NOT EXISTS (SELECT 1 FROM MET_LINAJE l WHERE l.tabla = c.tabla AND l.campo = c.campo);
+
+-- Cantidad de filas de cada tabla al cierre: ANALYZE corre al final (después de poblar
+-- MET_ENTIDADES, MET_ATRIBUTOS y MET_LINAJE) para que sqlite_stat1 refleje el volumen real.
+-- Nota: DQM_LOG suma una fila adicional inmediatamente después, cuando run.py cierra este script.
+ANALYZE;
+
+UPDATE MET_ENTIDADES AS e
+SET filas = coalesce((SELECT CAST(s.stat AS INTEGER) FROM sqlite_stat1 s WHERE s.tbl = e.tabla LIMIT 1), 0),
+    ingesta_actualizacion = (SELECT ingesta FROM DQM_CONTEXTO)
+WHERE e.tipo = 'TABLA'
+  AND e.filas IS NOT coalesce((SELECT CAST(s.stat AS INTEGER) FROM sqlite_stat1 s WHERE s.tbl = e.tabla LIMIT 1), 0);
 
 DROP VIEW columnas;
 DROP VIEW capa_por_prefijo;

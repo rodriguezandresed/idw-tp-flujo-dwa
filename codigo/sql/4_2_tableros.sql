@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS MET_TABLEROS (
 );
 
 INSERT INTO MET_TABLEROS VALUES
-('Ventas por cliente y país', 'tablero/ventas.py', 'DP01_VENTAS_CLIENTE_PAIS',
+('Ventas por cliente y país', 'tablero/ventas.py', 'DP01_VENTAS_CLIENTE_PAIS, DWA_FACT_PEDIDOS, DWA_DIM_TIEMPO',
  'Explotación del DP01: ventas por mes, país y score, ventas por habitante vs PBI per cápita, mapa y clientes (paso 13a)'),
 ('Calidad de datos', 'tablero/calidad.py',
  'DQM_DECISIONES, DQM_ERRORES, DQM_CORRECCIONES, DQM_CONTROLES, DQM_PERFIL, DQM_LOG, DQM_PROCESOS, DWM_HISTORIA',

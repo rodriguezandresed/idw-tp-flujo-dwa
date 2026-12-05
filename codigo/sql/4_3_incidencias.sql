@@ -66,9 +66,14 @@ SELECT (SELECT ingesta FROM DQM_CONTEXTO), r.area, 'Falta el dato', 'faltante', 
        'la celda llega vacía en el origen'
 FROM V_PAIS_FALTANTE f
 JOIN MET_RESPONSABLES r ON r.tabla_origen = 'world_data'
-  -- Un dato que ya anuló una corrección (carácter ilegible) no se repite.
-WHERE NOT EXISTS (SELECT 1 FROM DQM_INCIDENCIAS i WHERE i.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
-                  AND i.tabla_origen = 'world_data' AND i.clave = f.pais AND i.campo = f.campo);
+  -- Un dato que ya anuló una corrección (carácter ilegible) no se repite (incluyendo países renombrados vía MET_PAISES).
+WHERE NOT EXISTS (SELECT 1 FROM DQM_INCIDENCIAS i
+                  WHERE i.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
+                    AND i.tabla_origen = 'world_data'
+                    AND i.campo = f.campo
+                    AND (i.clave = f.pais
+                         OR EXISTS (SELECT 1 FROM MET_PAISES m
+                                    WHERE m.pais_estandar = f.pais AND m.pais_world = i.clave)));
 
 DROP VIEW i_regla;
 
