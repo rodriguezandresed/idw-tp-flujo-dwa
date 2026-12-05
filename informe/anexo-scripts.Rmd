@@ -1,5 +1,5 @@
 ---
-title: "Anexo de Scripts SQL — Flujo de datos en un DWA"
+title: "Anexo de Scripts SQL · Flujo de datos en un DWA"
 author: "Catalano, Ulises · Maceo, Marcos · Rodríguez, Andrés"
 subtitle: "Introducción a Data Warehousing · Maestría en Explotación de Datos y Gestión del Conocimiento · Universidad Austral · Cohorte 2026 CABA"
 date: "`r paste0(format(Sys.Date(),'%d'), ' de ', c('enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre')[as.integer(format(Sys.Date(),'%m'))], ' de ', format(Sys.Date(),'%Y'))`"
