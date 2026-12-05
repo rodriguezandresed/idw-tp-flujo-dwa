@@ -37,12 +37,13 @@ SELECT 0, 'desconocida', 'desconocida' WHERE NOT EXISTS (SELECT 1 FROM DWA_DIM_T
 
 INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), '2_3_cargar_dwa.sql', 'calendario 1996-1998', 'DWA_DIM_TIEMPO', 'ALTA', count(*), count(*), 0
-FROM DWA_DIM_TIEMPO WHERE (SELECT ingesta FROM DQM_CONTEXTO) = 1;
+FROM DWA_DIM_TIEMPO WHERE (SELECT ingesta FROM DQM_CONTEXTO) = 1
+HAVING count(*) > 0;
 
 -- ============================================================ 2. País
 -- Países estándar que aparecen en clientes, proveedores, empleados y envíos.
-INSERT INTO DWA_DIM_PAIS (pais, ingesta_alta)
-SELECT DISTINCT p, (SELECT ingesta FROM DQM_CONTEXTO) FROM (
+INSERT INTO DWA_DIM_PAIS (pais, ingesta_alta, ingesta_modif)
+SELECT DISTINCT p, (SELECT ingesta FROM DQM_CONTEXTO), (SELECT ingesta FROM DQM_CONTEXTO) FROM (
               SELECT coalesce((SELECT m.pais_estandar FROM MET_PAISES m WHERE m.pais_origen = country), country) AS p FROM TMP_CUSTOMERS WHERE 'customers' IN (SELECT tabla FROM V_INTEGRA)
     UNION ALL SELECT coalesce((SELECT m.pais_estandar FROM MET_PAISES m WHERE m.pais_origen = country), country) FROM TMP_SUPPLIERS WHERE 'suppliers' IN (SELECT tabla FROM V_INTEGRA)
     UNION ALL SELECT coalesce((SELECT m.pais_estandar FROM MET_PAISES m WHERE m.pais_origen = country), country) FROM TMP_EMPLOYEES WHERE 'employees' IN (SELECT tabla FROM V_INTEGRA)
@@ -232,6 +233,12 @@ SELECT * FROM (
     SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'informativo', 'customers', 'city', 'COHERENCIA', 'ciudad nueva con el mismo código postal',
            count(*) AS evaluadas, count(*) FILTER (WHERE s.ciudad IS NOT o.ciudad AND s.codigo_postal IS o.codigo_postal),
            round(100.0 * count(*) FILTER (WHERE s.ciudad IS NOT o.ciudad AND s.codigo_postal IS o.codigo_postal) / count(*), 2)
+    FROM s_cliente s JOIN o_cliente o ON o.k = s.k
+    UNION ALL
+    SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'informativo', 'customers', 'companyName', 'COHERENCIA', 'razón social nueva con mismo contacto, dirección y teléfono',
+           count(*) AS evaluadas,
+           count(*) FILTER (WHERE s.empresa IS NOT o.empresa AND s.contacto IS o.contacto AND s.direccion IS o.direccion AND s.telefono IS o.telefono),
+           round(100.0 * count(*) FILTER (WHERE s.empresa IS NOT o.empresa AND s.contacto IS o.contacto AND s.direccion IS o.direccion AND s.telefono IS o.telefono) / count(*), 2)
     FROM s_cliente s JOIN o_cliente o ON o.k = s.k) AS r
 WHERE r.evaluadas > 0;
 

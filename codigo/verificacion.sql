@@ -55,8 +55,9 @@ LIMIT 8;
 --   bloquea. Ingesta1: 128 errores de diagnóstico, 0 de filtro; los 6 informativos son 11078 a
 --   11080, pedidos sin líneas que copian la cabecera de otro (3 + 3). Ingesta2: 28 de
 --   diagnóstico; el único de filtro es la fila de world-data con el nombre ilegible, que se
---   rechaza; los 10 informativos son 8 clientes sin score y 2 clientes que cambian de ciudad y
---   conservan el código postal.
+--   rechaza; los 11 informativos son 8 clientes sin score, 2 clientes que cambian de ciudad y
+--   conservan el código postal, y 1 cliente que cambia de razón social conservando contacto,
+--   dirección y teléfono.
 SELECT ingesta, proposito, COUNT(*) AS controles, SUM(errores) AS errores
 FROM DQM_CONTROLES
 GROUP BY ingesta, proposito;

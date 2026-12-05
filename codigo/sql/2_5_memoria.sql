@@ -6,8 +6,8 @@
 -- (entidad, clave, fila JSON). DWA_DIM_TIEMPO no se versiona: es un calendario fijo. El
 -- destino tampoco cambia (otra dirección es otro destino), pero se versiona su alta.
 
--- Filas que cambian de versión: sin versión todavía (alta) o tocadas por esta ingesta
--- (modificación o baja) y con una versión vigente de una ingesta anterior.
+-- Filas que cambian de versión: sin versión todavía (alta) o cuya fila actual (datos propios,
+-- derivados o columnas nuevas) difiere de la versión vigente de una ingesta anterior.
 DROP TABLE IF EXISTS nuevas;
 CREATE TEMP TABLE nuevas AS
 SELECT f.entidad, f.clave, f.fila, f.activo, v.version AS version_anterior,
@@ -17,7 +17,8 @@ SELECT f.entidad, f.clave, f.fila, f.activo, v.version AS version_anterior,
 FROM V_FILAS_DIM f
 LEFT JOIN DWM_VERSIONES v ON v.entidad = f.entidad AND v.clave = f.clave AND v.vigente
 WHERE v.version IS NULL
-   OR (f.ingesta_modif = (SELECT ingesta FROM DQM_CONTEXTO) AND v.ingesta_desde < (SELECT ingesta FROM DQM_CONTEXTO));
+   OR (v.ingesta_desde < (SELECT ingesta FROM DQM_CONTEXTO)
+       AND (f.fila <> v.fila OR f.ingesta_modif = (SELECT ingesta FROM DQM_CONTEXTO)));
 
 -- Cierra la versión vigente de las filas que cambian.
 UPDATE DWM_VERSIONES AS v

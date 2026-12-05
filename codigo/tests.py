@@ -476,8 +476,13 @@ def _():
 @test("T3.7", "DQM y Metadata actualizados en la Ingesta2")
 def _():
     assert v("select count(*) from DQM_PROCESOS where ingesta = 2") > 0
+    assert v("select count(*) from DQM_PROCESOS where ingesta = 2 and destino = 'DWA_DIM_TIEMPO'") == 0
     assert v("select count(*) from DQM_DECISIONES where ingesta = 2") > 0
     assert v("select count(*) from MET_ENTIDADES where ingesta_actualizacion = 2") > 0
+    # MET_ENTIDADES.filas coincide con el conteo real al cierre (salvo DQM_LOG, que suma su propia fila al cerrar run.py).
+    for tabla, filas_met in q("select tabla, filas from MET_ENTIDADES where tipo = 'TABLA' and tabla <> 'DQM_LOG'"):
+        real = v(f'select count(*) from "{tabla}"')
+        assert filas_met == real, (tabla, filas_met, real)
 
 
 @test("T3.8", "Países de clientes, proveedores y envíos vinculados con world-data")
@@ -496,6 +501,9 @@ def _():
     assert v("select count(*) from DWA_DIM_CLIENTE where score is not null") == 83
     assert v("select count(*) from DWA_DIM_CLIENTE where score is null") == 8
     assert v("select score from DWA_DIM_CLIENTE where cliente_id = 'MEREP'") == 4
+    # Denominador de pct_filas_con_error_antes = 84 filas ingresadas (2 / 84 = 2.38 %).
+    assert v("""select valor from DQM_DECISIONES where ingesta = 2 and etapa = 'INGESTA'
+                and tabla = 'customers_score' and indicador = 'pct_filas_con_error_antes'""") == 2.38
 
 
 @test("T3.10", "Decisión por ingesta: Ingesta1 total, Ingesta2 parcial (1 fila de world-data rechazada)")
@@ -544,6 +552,10 @@ def _():
     assert v(f"select count(*) {al}", "DWA_FACT_PEDIDOS", 2, 2) == 836
     assert v("""select json_extract(fila, '$.flete') from DWM_VERSIONES where entidad = 'DWA_FACT_PEDIDOS'
                 and clave = '11078' and version = 1""") == 6.19
+    # Cero divergencias entre el estado vigente en DWM_VERSIONES y V_FILAS_DIM.
+    assert v("""select count(*) from V_FILAS_DIM f
+                left join DWM_VERSIONES v on v.entidad = f.entidad and v.clave = f.clave and v.vigente
+                where v.fila is not f.fila""") == 0
 
 
 @test("T3.13", "Bajas: sin bajas en los datos; con bajas inyectadas, baja lógica con historia y DQM")
@@ -617,6 +629,8 @@ def _():
         {(1, "11078 = 11075"), (1, "11079 = 11076"), (1, "11080 = 11077")}
     assert set(q("""select valor, campo from DQM_ERRORES where ingesta = 2 and proposito = 'informativo'
                     and tipo_control = 'COHERENCIA'""")) == {("ALFKI", "city"), ("ANATR", "city"), ("ALFKI", "companyName")}
+    assert set(q("""select campo, evaluadas, errores from DQM_CONTROLES where ingesta = 2 and proposito = 'informativo'
+                    and tabla = 'customers' and tipo_control = 'COHERENCIA'""")) == {("city", 2, 2), ("companyName", 2, 1)}
     assert v("""select sum(filas_rechazadas) from DQM_PROCESOS
                 where destino = 'DWA_FACT_VENTAS' and accion = 'ALTA'""") == 0
 

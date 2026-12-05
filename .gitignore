@@ -1,6 +1,7 @@
 # Basura del zip de macOS
 __MACOSX/
 ._*
+.DS_Store
 
 # R / knit
 .Rhistory
@@ -22,6 +23,7 @@ __MACOSX/
 dwa.sqlite
 
 __pycache__/
+.venv/
 
 # Notas de revisión (no van a la entrega)
 VALIDACION.md

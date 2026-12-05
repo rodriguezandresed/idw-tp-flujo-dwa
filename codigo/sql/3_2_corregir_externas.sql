@@ -1,7 +1,7 @@
 -- Etapa: 3 · Actualización (pasos 9e y 11, recomendación 19)
 -- Descripción: Corrige las tablas externas: el score fuera de dominio de customers_score (se elimina la fila si la clave tiene otra válida, si no queda NULL) y el texto con caracteres corruptos de world-data (pasa a NULL). Registra cada corrección.
 
--- R5 · SCORE_FUERA_DOMINIO. MEREP aparece con 4 y con 0; 0 es el único valor fuera de
+-- R10 · SCORE_FUERA_DOMINIO. MEREP aparece con 4 y con 0; 0 es el único valor fuera de
 -- 1 a 5 en todo el archivo: vale el 4.
 INSERT INTO DQM_CORRECCIONES (ingesta, tabla, fila, clave, campo, regla, valor_anterior, valor_nuevo, evidencia)
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), 'customers_score', v.fila, v.customerID, 'score', 'SCORE_FUERA_DOMINIO', v.score,
@@ -24,7 +24,7 @@ WHERE fila IN (SELECT fila FROM DQM_CORRECCIONES
                WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND tabla = 'customers_score' AND regla = 'SCORE_FUERA_DOMINIO'
                  AND valor_nuevo IS NULL);
 
--- R6 · CARACTER_CORRUPTO. world-data-2023.csv trae 82 caracteres de reemplazo (U+FFFD) en
+-- R11 · CARACTER_CORRUPTO. world-data-2023.csv trae 82 caracteres de reemplazo (U+FFFD) en
 -- 24 celdas (23 que no son clave más el nombre de un país): el original se perdió antes
 -- de llegar y no se puede reconstruir
 -- desde los datos. Un nombre ilegible se anula: es preferible "desconocido" a un valor falso.
@@ -36,7 +36,7 @@ SELECT (SELECT ingesta FROM DQM_CONTEXTO), e.tabla, e.fila, k.clave, e.campo, 'C
 FROM V_ERRORES e
 LEFT JOIN V_CLAVE_FILA k USING (tabla, fila)
 JOIN MET_FORMATO m ON m.tabla = e.tabla AND lower(m.campo) = lower(e.campo)
-WHERE e.tipo_control = 'TEXTO' AND e.tabla = 'world_data' AND NOT m.es_pk;
+WHERE e.tipo_control = 'TEXTO' AND e.regla = 'sin caracteres corruptos' AND e.tabla = 'world_data' AND NOT m.es_pk;
 
 DROP VIEW IF EXISTS c;
 CREATE TEMP VIEW c AS

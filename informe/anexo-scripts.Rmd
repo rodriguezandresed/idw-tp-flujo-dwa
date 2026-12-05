@@ -1,0 +1,73 @@
+---
+title: "Anexo de Scripts SQL · Flujo de datos en un DWA"
+author: "Catalano, Ulises · Maceo, Marcos · Rodríguez, Andrés"
+subtitle: "Introducción a Data Warehousing · Maestría en Explotación de Datos y Gestión del Conocimiento · Universidad Austral · Cohorte 2026 CABA"
+date: "`r paste0(format(Sys.Date(),'%d'), ' de ', c('enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre')[as.integer(format(Sys.Date(),'%m'))], ' de ', format(Sys.Date(),'%Y'))`"
+lang: es
+geometry: "margin=2.2cm"
+fontsize: 10pt
+output:
+  pdf_document:
+    latex_engine: xelatex
+    toc: true
+    toc_depth: 2
+    number_sections: false
+header-includes:
+  - \usepackage{graphicx}
+  - \usepackage{titling}
+  - \setlength{\droptitle}{0.8cm}
+  - \pretitle{\begin{center}\includegraphics[width=4.5cm]{Austral logo.png}\\[1.2em]\LARGE\bfseries}
+  - \posttitle{\par\end{center}\vspace{0.4em}}
+  - \usepackage{fancyhdr}
+  - \setlength{\headheight}{14.5pt}
+  - \addtolength{\footskip}{3mm}
+  - \renewcommand\contentsname{\'Indice de scripts}
+  - \pagestyle{fancy}
+  - \fancyhf{}
+  - \fancyhead[L]{\small IDW · Anexo de Scripts SQL}
+  - \fancyhead[R]{}
+  - \fancyfoot[C]{\thepage}
+  - \renewcommand{\headrulewidth}{0.4pt}
+  - \usepackage{etoolbox}
+  - \pretocmd{\tableofcontents}{\clearpage}{}{}
+  - \apptocmd{\tableofcontents}{\clearpage}{}{}
+  - \apptocmd{\maketitle}{\thispagestyle{empty}}{}{}
+  - \usepackage{fvextra}
+  - \usepackage[titles]{tocloft}
+  - \renewcommand{\cftsecleader}{\cftdotfill{\cftdotsep}}
+  - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\},fontsize=\scriptsize}
+---
+
+```{r setup, include=FALSE}
+library(DBI)
+library(RSQLite)
+
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+con <- dbConnect(RSQLite::SQLite(), "../codigo/dwa.sqlite", flags = RSQLite::SQLITE_RO)
+scripts <- dbGetQuery(
+  con,
+  "select script, etapa, descripcion from MET_SCRIPTS where script like '%.sql' order by rowid"
+)
+```
+
+Este anexo complementa al informe principal (`informe-idw.pdf`) e incluye el código fuente íntegro de los `r nrow(scripts)` scripts SQL ubicados en `codigo/sql/`, en el orden de ejecución registrado en `MET_SCRIPTS`, para facilitar la revisión del flujo completo sin necesidad de abrir un entorno de base de datos.
+
+```{r listar-scripts, results='asis'}
+for (i in seq_len(nrow(scripts))) {
+  sc <- scripts$script[i]
+  et <- scripts$etapa[i]
+  de <- scripts$descripcion[i]
+  ruta <- file.path("..", "codigo", "sql", sc)
+  codigo <- readLines(ruta, encoding = "UTF-8", warn = FALSE)
+  cat(sprintf("\n# `%s`\n\n", sc))
+  cat(sprintf("**Etapa:** %s\n\n", et))
+  cat(sprintf("**Descripción:** %s\n\n", de))
+  cat("```sql\n")
+  cat(paste(codigo, collapse = "\n"))
+  cat("\n```\n\n")
+}
+```
+
+```{r cierre, include=FALSE}
+dbDisconnect(con, shutdown = TRUE)
+```

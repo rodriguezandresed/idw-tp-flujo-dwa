@@ -3,29 +3,32 @@
 Umbrales de este TP:
   - La consigna no fija límite de hojas: no se mide.
   - No hay sección de referencias ni citas: la pasada 6 no aplica.
-  - Código que debe estar en el ZIP de entrega: ../codigo/sql/*.sql, run.py, tests.py, tablero/*.py y figuras.py.
+  - Código y entregables que deben estar en el ZIP: ../codigo/sql/*.sql, run.py, tests.py,
+    verificacion.py/.sql, tablero/*.py, figuras.py, README.md,
+    tableros.sh/.bat e informe/informe-idw.Rmd (y opcionales presentes en el repo).
 Excepciones declaradas: ninguna.
 """
 import glob
 import os
-import py_compile
-import re
 import sys
+import zipfile
 
 import fitz
+import PIL.Image
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 os.chdir(AQUI)
+RAIZ = os.path.dirname(AQUI)
 PDF = "informe-idw.pdf"
 COD = "../codigo/"
 CM = 72 / 2.54
 MIN_PIE_CM = 0.45
 MIN_PT = 6.0
 
-# Figuras: archivo, figsize ancho (pulgadas), dpi, ancho mostrado (cm), tamaños de letra usados (pt)
+# Figuras: archivo, dpi, ancho mostrado (cm), tamaños de letra usados (pt)
 FIGURAS = {
     "fig_flujo.png": dict(dpi=200, mostrado_cm=16.0, pts={"cuerpo de caja": 10.5, "DQM": 11, "MET": 10.5}),
-    "fig_estrella.png": dict(dpi=200, mostrado_cm=16.0 * 0.92, pts={"cuerpo dimensión": 11, "nota al pie": 11.5,
+    "fig_estrella.png": dict(dpi=200, mostrado_cm=16.0 * 0.92, pts={"cuerpo dimensión": 11, "nota al pie": 11.0,
                                                                     "cuerpo hecho": 11}),
     "fig_der_dwa.png": dict(dpi=200, mostrado_cm=16.0 * 0.90, pts={"campos y rótulos": 10.5}),
     "fig_der_dqm.png": dict(dpi=200, mostrado_cm=16.0 * 0.90, pts={"campos y rótulos": 10.5}),
@@ -34,21 +37,27 @@ FIGURAS = {
 }
 
 doc = fitz.open(PDF)
-texto = "\n".join(p.get_text() for p in doc)
 fallas = 0
 
 
 print(f"Páginas: {len(doc)}")
 
-# ---- Pasada 8: código dentro del ZIP de entrega, igual al del repo, y que compile
-import zipfile
+# ---- Pasada 8: código y entregables dentro del ZIP, iguales al repo, y que compilen sin escribir __pycache__
 ZIP = "../entrega-idw.zip"
-CODIGO = (sorted(glob.glob(COD + "sql/*.sql")) + [COD + "run.py", COD + "tests.py", COD + "verificacion.py"]
-          + sorted(glob.glob(COD + "tablero/*.py")) + ["figuras.py"])
+OBLIGATORIOS = (
+    sorted(glob.glob(COD + "sql/*.sql"))
+    + [COD + "run.py", COD + "tests.py", COD + "verificacion.py", COD + "verificacion.sql"]
+    + sorted(glob.glob(COD + "tablero/*.py"))
+    + ["figuras.py", "informe-idw.Rmd", "../README.md",
+       "../tableros.sh", "../tableros.bat"]
+)
+OPCIONALES = [f for f in ["anexo-scripts.Rmd", "anexo-scripts.pdf", "../Flujo de datos en un DWA.pdf"]
+              if os.path.exists(f)]
+VERIFICAR = OBLIGATORIOS + OPCIONALES
 with zipfile.ZipFile(ZIP) as z:
     nombres = set(z.namelist())
-    for f in CODIGO:
-        dentro = os.path.relpath(os.path.abspath(f), os.path.dirname(AQUI)).replace(os.sep, "/")
+    for f in VERIFICAR:
+        dentro = os.path.relpath(os.path.abspath(f), RAIZ).replace(os.sep, "/")
         if dentro not in nombres:
             fallas += 1
             print(f"[FALTA] {dentro} no está en {ZIP}")
@@ -57,10 +66,11 @@ with zipfile.ZipFile(ZIP) as z:
             print(f"[VIEJO] {dentro} en el ZIP difiere del repo: correr python empaquetar.py")
         else:
             print(f"[OK ] {dentro} en el ZIP")
-for f in [x for x in CODIGO if x.endswith(".py")]:
+for f in [x for x in VERIFICAR if x.endswith(".py")]:
     try:
-        py_compile.compile(f, doraise=True)
-    except py_compile.PyCompileError as e:
+        with open(f, encoding="utf-8") as fh:
+            compile(fh.read(), f, "exec")
+    except SyntaxError as e:
         fallas += 1
         print(f"[FALLA] no compila {f}: {e}")
 
@@ -83,7 +93,6 @@ for i, p in enumerate(doc):
 
 # ---- Pasada 7: tamaño impreso de los rótulos de figuras
 for f, cfg in FIGURAS.items():
-    import PIL.Image
     ancho_px = PIL.Image.open(f).size[0]
     natural_cm = ancho_px / cfg["dpi"] * 2.54
     escala = cfg["mostrado_cm"] / natural_cm

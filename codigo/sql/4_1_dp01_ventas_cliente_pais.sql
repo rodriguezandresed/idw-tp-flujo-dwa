@@ -29,7 +29,8 @@ ORDER BY t.anio, t.mes, importe_neto DESC;
 INSERT INTO DQM_PROCESOS (ingesta, script, origen, destino, accion, filas_leidas, filas_escritas, filas_rechazadas)
 SELECT (SELECT ingesta FROM DQM_CONTEXTO), '4_1_dp01_ventas_cliente_pais.sql',
        'DWA_FACT_VENTAS, DWA_FACT_PEDIDOS, DWA_DIM_TIEMPO, DWA_DIM_CLIENTE, DWA_DIM_PAIS', 'DP01_VENTAS_CLIENTE_PAIS', 'PUBLICACION',
-       (SELECT count(*) FROM DWA_FACT_VENTAS f JOIN DWA_DIM_TIEMPO t ON t.fecha_sk = f.fecha_pedido_sk WHERE t.anio = 1998),
+       (SELECT count(*) FROM DWA_FACT_VENTAS f JOIN DWA_FACT_PEDIDOS pe ON pe.pedido_id = f.pedido_id
+        JOIN DWA_DIM_TIEMPO t ON t.fecha_sk = f.fecha_pedido_sk WHERE t.anio = 1998 AND pe.activo),
        (SELECT count(*) FROM DP01_VENTAS_CLIENTE_PAIS), 0;
 
 INSERT INTO MET_DESCRIPCIONES VALUES

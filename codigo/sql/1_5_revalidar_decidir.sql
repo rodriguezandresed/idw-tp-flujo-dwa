@@ -26,13 +26,21 @@ WITH despues AS (
     SELECT * FROM DQM_ERRORES WHERE ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND proposito = 'filtro'
 ),
 filas AS (
-    SELECT tabla, count(DISTINCT fila) AS n FROM TXT_VALORES GROUP BY tabla
+    SELECT v.tabla,
+           count(DISTINCT v.fila) AS n,
+           coalesce((SELECT p.filas_leidas FROM DQM_PROCESOS p
+                     WHERE p.ingesta = (SELECT ingesta FROM DQM_CONTEXTO)
+                       AND p.accion = 'CARGA'
+                       AND upper(p.destino) = 'TXT_' || upper(v.tabla)),
+                    count(DISTINCT v.fila)) AS n_antes
+    FROM TXT_VALORES v
+    GROUP BY v.tabla
 ),
 ind AS (
     SELECT f.tabla, 'pct_filas_con_error_antes' AS indicador,
            round(100.0 * (SELECT count(DISTINCT e.fila) FROM DQM_ERRORES e
                           WHERE e.ingesta = (SELECT ingesta FROM DQM_CONTEXTO) AND e.proposito = 'diagnostico'
-                            AND e.tabla = f.tabla) / f.n, 2) AS valor,
+                            AND e.tabla = f.tabla) / f.n_antes, 2) AS valor,
            'informativo' AS umbral
     FROM filas f
     UNION ALL
