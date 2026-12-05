@@ -43,6 +43,7 @@ header-includes:
   - \usepackage{fvextra}
   - \usepackage[titles]{tocloft}
   - \setlength{\emergencystretch}{3em}
+  - \AtBeginDocument{\setlength{\LTcapwidth}{\textwidth}}
   - \renewcommand{\cftsecleader}{\cftdotfill{\cftdotsep}}
   - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\},fontsize=\scriptsize}
 ---
@@ -388,7 +389,7 @@ dp01_est <- q("select campo as Campo, tipo as Tipo, descripcion as `Descripción
                from MET_ATRIBUTOS
                where tabla = 'DP01_VENTAS_CLIENTE_PAIS'
                order by rowid")
-tabla(dp01_est, "Estructura del producto de datos DP01\\_VENTAS\\_CLIENTE\\_PAIS",
+tabla(dp01_est, "Estructura del producto de datos DP01_VENTAS_CLIENTE_PAIS",
       c("3.8cm", "2.4cm", "8.6cm"), align = "lll", largo = TRUE, letra = 9)
 ```
 
@@ -406,7 +407,7 @@ ext_est <- q("select e.tabla as Tabla, e.capa as Capa, count(a.campo) as Campos,
                          when 'TXT_WORLD_DATA' then 3 when 'TMP_WORLD_DATA' then 4
                          when 'TXT_BAJAS' then 5 else 6 end")
 tabla(ext_est, "Estructuras de tablas temporales externas y auxiliares",
-      c("3.6cm", "2.6cm", "1.2cm", "7.4cm"), align = "llrl", largo = TRUE, letra = 8)
+      c("4.3cm", "2.4cm", "1.1cm", "7.0cm"), align = "llrl", largo = TRUE, letra = 8)
 ```
 
 ```{r vistas}
